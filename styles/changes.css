@@ -503,3 +503,126 @@
 .confirm-btn i {
     margin-right: 6px;
 }
+
+/* ============================================
+   CURRENT PERIOD, SECTION DIVIDERS & ARCHIVE
+   ============================================ */
+
+.changes-table tbody tr.current-period {
+    background-color: var(--color-primary-50);
+}
+
+.changes-table tbody tr.current-period td:first-child {
+    border-left: 4px solid var(--color-primary-600);
+}
+
+.current-period-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background-color: var(--color-primary-600);
+    color: var(--color-white);
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+}
+
+.changes-table tbody tr.changes-section-divider,
+.changes-table tbody tr.changes-section-divider:hover {
+    background-color: var(--color-gray-100);
+    cursor: default;
+}
+
+.changes-table tbody tr.changes-section-divider td {
+    text-align: left;
+    padding: 8px 14px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-gray-600);
+    border-top: 2px solid var(--color-gray-300);
+    border-bottom: 1px solid var(--color-gray-300);
+}
+
+.changes-table tbody tr.changes-section-divider--current td {
+    background-color: var(--color-primary-50);
+    color: var(--color-primary-800);
+    border-top-color: var(--color-primary-300);
+    border-bottom-color: var(--color-primary-200);
+}
+
+.changes-table tbody tr.changes-section-divider--completed td {
+    background-color: var(--color-gray-100);
+    color: var(--color-gray-600);
+}
+
+.changes-table tbody tr.changes-section-divider i {
+    margin-right: 6px;
+}
+
+.changes-archive-section {
+    margin-top: 24px;
+    border: 1px solid var(--color-gray-300);
+    border-radius: var(--border-radius);
+    background-color: var(--color-white);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+}
+
+.changes-archive-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    background: var(--color-gray-100);
+    border: none;
+    color: var(--color-gray-700);
+    font-family: var(--font-heading);
+    font-size: 0.9rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color var(--transition-fast);
+}
+
+.changes-archive-toggle:hover {
+    background: var(--color-gray-200);
+}
+
+.changes-archive-toggle-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.changes-archive-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--color-gray-300);
+    color: var(--color-gray-800);
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.changes-archive-chevron {
+    transition: transform 0.2s ease;
+}
+
+.changes-archive-toggle.is-open .changes-archive-chevron {
+    transform: rotate(180deg);
+}
+
+.changes-archive-table {
+    margin-top: 0;
+    box-shadow: none;
+    border-radius: 0;
+}

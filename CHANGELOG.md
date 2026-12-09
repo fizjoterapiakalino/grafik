@@ -2,6 +2,18 @@
 
 Wszystkie istotne zmiany w projekcie będą dokumentowane w tym pliku.
 
+## [2.2.1] - 2026-12-09
+
+### Poprawiono (Fixed)
+- **Urlopy (Gantt — popup)**: Naprawiono ucinanie popupu wyboru/edycji typu urlopu blisko krawędzi ekranu, usunięto zbędny przycisk „Anuluj” (zamykanie przez `X`) oraz ukryto opcję „Wybicie za święto” w miesiącach bez święta przypadającego w sobotę.
+- **Urlopy (Gantt — podświetlenie wiersza)**: Rozdzielono śledzenie wiersza i kolumny w crosshairze (natychmiastowa reakcja bez opóźnień przy ruchu pionowym) i zwiększono kontrast podświetlenia.
+- **Urlopy (Gantt — przyszły rok i zwinięte paski)**: Przyszły rok otwiera się z rozwiniętymi wszystkimi 12 miesiącami i nie zwija się po dodaniu urlopu; paski w zwiniętych miesiącach obejmują wyłącznie tygodnie objęte urlopem.
+- **Urlopy (Widok miesięczny i scalanie)**: Naprawiono ucinanie kolumny Grudzień oraz wdrożono automatyczne łączenie sąsiadujących dzień po dniu urlopów tego samego typu (zarówno w tabeli, jak i w Gantcie).
+- **Schedule (Pasek urlopów)**: Ograniczono wyświetlanie nadchodzących urlopów na pasku pod tabelą do 14 dni do przodu.
+- **Zmiany (Changes)**: Przeniesiono zakończone miesiące do zwijanej sekcji archiwum pod aktualną tabelą oraz oddzielono zakończone tygodnie od trwającego i przyszłych okresów.
+- **Kalendarz (CalendarModal)**: Zastąpiono dolne karty bento jednym poziomym paskiem u góry modalu (pracownik, typ, zakres, mini pasek postępu limitu urlopu), przypięto nagłówki miesięcy i usunięto konieczność przewijania kalendarzy.
+- **Urlopy (Pasek filtrów)**: Usunięto zbędny przycisk „Pokaż wszystko” (pozostawiono „Zwiń/Rozwiń wszystko”).
+
 ## [2.2.0] - 2026-11-10
 
 ### Dodano (Added)

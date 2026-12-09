@@ -29,7 +29,7 @@
 
             <div class="search-wrapper">
                 <i class="fas fa-search search-icon"></i>
-                <input type="text" id="employeeSearchInput" class="search-input" placeholder="Szukaj pracownika..." />
+                <input type="text" id="employeeSearchInput" class="search-input" placeholder="Szukaj pracownika..." aria-label="Szukaj pracownika" />
                 <button class="search-clear-btn" id="clearEmployeeSearch" style="display: none;">
                     <i class="fas fa-times"></i>
                 </button>
@@ -169,7 +169,7 @@
                         <h3>Konto użytkownika</h3>
                     </div>
                     <div class="uid-field">
-                        <input type="text" id="employeeUidInput" readonly placeholder="Brak przypisanego konta" />
+                        <input type="text" id="employeeUidInput" readonly placeholder="Brak przypisanego konta" aria-label="Identyfikator UID przypisanego konta" />
                         <div class="uid-actions">
                             <button id="assignUidBtn" class="uid-btn uid-btn-assign" title="Przypisz swoje konto">
                                 <i class="fas fa-user-plus"></i>
@@ -276,22 +276,22 @@
                     <div class="color-picker-grid">
                         <div class="color-picker-item">
                             <span class="color-swatch" id="colorMassagePreview"></span>
-                            <span class="color-name">Masaż</span>
+                            <label class="color-name" for="colorMassage">Masaż</label>
                             <input type="color" id="colorMassage" value="#f472b6" />
                         </div>
                         <div class="color-picker-item">
                             <span class="color-swatch" id="colorPnfPreview"></span>
-                            <span class="color-name">PNF</span>
+                            <label class="color-name" for="colorPnf">PNF</label>
                             <input type="color" id="colorPnf" value="#3b82f6" />
                         </div>
                         <div class="color-picker-item">
                             <span class="color-swatch" id="colorEveryOtherDayPreview"></span>
-                            <span class="color-name">Co 2 dni</span>
+                            <label class="color-name" for="colorEveryOtherDay">Co 2 dni</label>
                             <input type="color" id="colorEveryOtherDay" value="#a855f7" />
                         </div>
                         <div class="color-picker-item">
                             <span class="color-swatch" id="colorBreakPreview"></span>
-                            <span class="color-name">Przerwa</span>
+                            <label class="color-name" for="colorBreak">Przerwa</label>
                             <input type="color" id="colorBreak" value="#64748b" />
                         </div>
                     </div>

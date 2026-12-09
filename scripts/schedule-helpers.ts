@@ -8,6 +8,8 @@ import { safeCopy, safeBool, formatLocalIsoDate } from './utils.js';
 import { ScheduleLogic } from './schedule-logic.js';
 import type { CellState, TreatmentData } from './types/index.js';
 
+let fallbackPatientIdCounter = 0;
+
 /**
  * Tworzy nieosobowy, stabilny identyfikator wpisu pacjenta. Nazwa pacjenta
  * pozostaje wyłącznie etykietą w grafiku i nie jest używana do agregacji.
@@ -16,7 +18,13 @@ export const createPatientId = (): string => {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
         return crypto.randomUUID();
     }
-    return `patient-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        const bytes = new Uint32Array(2);
+        crypto.getRandomValues(bytes);
+        return `patient-${Date.now()}-${bytes[0].toString(36)}${bytes[1].toString(36)}`;
+    }
+    fallbackPatientIdCounter += 1;
+    return `patient-${Date.now()}-${fallbackPatientIdCounter.toString(36)}`;
 };
 
 const ensurePatientId = (state: CellState, part: number | null): void => {

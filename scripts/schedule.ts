@@ -762,7 +762,7 @@ export const Schedule: ScheduleAPI = (() => {
         // Setup split-view toggle button
         const btnSplitView = document.getElementById('btnSplitView');
         if (btnSplitView) {
-            splitViewHandler = () => { toggleSplitView(); };
+            splitViewHandler = () => { void toggleSplitView(); };
             btnSplitView.addEventListener('click', splitViewHandler);
         }
 

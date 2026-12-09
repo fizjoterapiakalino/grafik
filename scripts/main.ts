@@ -78,7 +78,7 @@ function registerPWA(): void {
             // Check for updates periodically (every hour)
             if (registration) {
                 setInterval(() => {
-                    registration.update();
+                    void registration.update();
                 }, 60 * 60 * 1000);
             }
             console.log('PWA Service Worker registered:', swUrl);
@@ -114,7 +114,7 @@ function showUpdateBanner(updateSW: (reloadPage?: boolean) => Promise<void>): vo
     document.body.prepend(banner);
 
     document.getElementById('pwa-update-btn')?.addEventListener('click', () => {
-        updateSW(true);
+        void updateSW(true);
     });
 
     document.getElementById('pwa-update-dismiss')?.addEventListener('click', () => {

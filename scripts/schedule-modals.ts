@@ -312,7 +312,7 @@ export const ScheduleModals: ScheduleModalsAPI = (() => {
             currentYear = sy;
             currentMonth = sm - 1;
         } else if (selectedDates.size > 0) {
-            const firstAbsence = Array.from(selectedDates).sort()[0];
+            const firstAbsence = Array.from(selectedDates).sort((a, b) => a.localeCompare(b))[0];
             const [ay, am] = firstAbsence.split('-').map(Number);
             currentYear = ay;
             currentMonth = am - 1;
@@ -488,7 +488,7 @@ export const ScheduleModals: ScheduleModalsAPI = (() => {
         };
 
         saveAbsenceModalBtn.onclick = (): void => {
-            const sortedDates = Array.from(selectedDates).sort();
+            const sortedDates = Array.from(selectedDates).sort((a, b) => a.localeCompare(b));
             updateCellStateCallback((state) => {
                 if (targetPart) {
                     const key = `treatmentData${targetPart}` as 'treatmentData1' | 'treatmentData2';

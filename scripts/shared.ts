@@ -224,7 +224,7 @@ export const Shared: SharedAPI = (() => {
                 // Use window.firebase for backward compatibility
                 const firebase = (window as unknown as { firebase?: { auth(): { signOut(): Promise<void> } } }).firebase;
                 if (firebase) {
-                    firebase.auth().signOut().then(() => {
+                    void firebase.auth().signOut().then(() => {
                         const currentNavPanel = document.querySelector('.nav-panel');
                         const currentHamburger = document.querySelector('.hamburger-menu');
                         if (currentNavPanel) {

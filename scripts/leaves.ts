@@ -1,7 +1,7 @@
 // scripts/leaves.ts
 import { debugLog } from './common.js';
 import { db as dbRaw } from './firebase-config.js';
-import { AppConfig, hideLoadingOverlay, months } from './common.js';
+import { AppConfig, hideLoadingOverlay, mergeAdjacentLeaves, months } from './common.js';
 import { EmployeeManager } from './employee-manager.js';
 import { LeavesSummary, LeavesCareSummary } from './leaves-summary.js';
 import { CalendarModal } from './calendar-modal.js';
@@ -71,7 +71,6 @@ export const Leaves: LeavesAPI = (() => {
     let ganttMobileViewContainer: HTMLElement | null = null;
     let monthlyViewContainer: HTMLElement | null = null;
     let careViewContainer: HTMLElement | null = null;
-    let clearFiltersBtn: HTMLElement | null = null;
     let leavesFilterContainer: HTMLElement | null = null;
     let yearSelect: HTMLSelectElement | null = null;
     let currentYearBtn: HTMLElement | null = null;
@@ -86,6 +85,7 @@ export const Leaves: LeavesAPI = (() => {
     let undoStack: LeaveUndoEntry[] = [];
     let unsubscribeLeaves: (() => void) | null = null;
     let pendingSnapshotRefresh = false;
+    let lastInitializedGanttYear: number | null = null;
     let appState: AppState = { leaves: {} };
 
     const updateUndoBtn = (): void => {
@@ -239,13 +239,13 @@ export const Leaves: LeavesAPI = (() => {
 
         if (event.ctrlKey && event.key === 'z') {
             event.preventDefault();
-            undoLastAction();
+            void undoLastAction();
             return;
         }
 
         if (event.key === 'Delete' || event.key === 'Backspace') {
             event.preventDefault();
-            clearCellLeaves(activeCell);
+            void clearCellLeaves(activeCell);
         }
     };
 
@@ -379,7 +379,6 @@ export const Leaves: LeavesAPI = (() => {
             await EmployeeManager.load();
             populateYearSelect();
             generateLegendAndFilters();
-            clearFiltersBtn = document.getElementById('clearFiltersBtn');
             setupEventListeners();
 
             const allLeaves = await getAllLeavesData();
@@ -431,7 +430,6 @@ export const Leaves: LeavesAPI = (() => {
         leavesTableBody?.removeEventListener('click', _handleTableClick);
         document.removeEventListener('keydown', _handleKeyDown);
         document.removeEventListener('app:search', _handleAppSearch);
-        clearFiltersBtn?.removeEventListener('click', handleClearFilters);
         yearSelect?.removeEventListener('change', handleYearChange);
         currentYearBtn?.removeEventListener('click', handleCurrentYearClick);
         toggleAllMonthsBtn?.removeEventListener('click', handleToggleAllMonths);
@@ -452,6 +450,7 @@ export const Leaves: LeavesAPI = (() => {
 
         CalendarModal.destroy();
         activeCell = null;
+        lastInitializedGanttYear = null;
         debugLog('Leaves module destroyed');
     };
 
@@ -477,9 +476,10 @@ export const Leaves: LeavesAPI = (() => {
 
             pushUndo(employeeName, existingLeaves);
 
-            await saveLeavesData(employeeName, updatedLeaves);
-            appState.leaves[employeeName] = updatedLeaves;
-            renderSingleEmployeeLeaves(employeeName, updatedLeaves);
+            const mergedLeaves = mergeAdjacentLeaves(updatedLeaves);
+            await saveLeavesData(employeeName, mergedLeaves);
+            appState.leaves[employeeName] = mergedLeaves;
+            renderSingleEmployeeLeaves(employeeName, mergedLeaves);
         } catch (error) {
             debugLog('Operacja w kalendarzu została anulowana.', error);
             if (error !== 'Modal closed without confirmation') {
@@ -504,6 +504,7 @@ export const Leaves: LeavesAPI = (() => {
             x,
             y,
             year: currentYear,
+            monthIndex,
             dateSubtitle: `${months[monthIndex]} ${currentYear}`,
             leaves: employeeLeaves,
             employees: EmployeeManager.getAll(),
@@ -522,7 +523,6 @@ export const Leaves: LeavesAPI = (() => {
         leavesTableBody?.addEventListener('click', _handleTableClick);
         document.addEventListener('keydown', _handleKeyDown);
         document.addEventListener('app:search', _handleAppSearch);
-        clearFiltersBtn?.addEventListener('click', handleClearFilters);
         currentYearBtn?.addEventListener('click', handleCurrentYearClick);
         toggleAllMonthsBtn?.addEventListener('click', handleToggleAllMonths);
         printLeavesNavbarBtn?.addEventListener('click', handlePrintLeaves);
@@ -552,13 +552,6 @@ export const Leaves: LeavesAPI = (() => {
         leavesTableBody?.addEventListener('click', handleCardToggle, true);
     };
 
-    const handleClearFilters = async (): Promise<void> => {
-        activeFilters.clear();
-        generateLegendAndFilters();
-        const allLeaves = await getAllLeavesData();
-        renderAllEmployeeLeaves(allLeaves);
-    };
-
     /**
      * Show Gantt View
      */
@@ -575,8 +568,13 @@ export const Leaves: LeavesAPI = (() => {
         if (leavesFilterContainer) leavesFilterContainer.style.display = 'flex';
         if (toggleAllMonthsBtn) toggleAllMonthsBtn.style.display = '';
 
-        // Initialize expanded months for current year
-        initExpandedMonths(currentYear);
+        // Initialize expanded months only when entering Gantt for a different year
+        // so adding/editing a leave or snapshot refresh never collapses user-expanded months
+        const isNewGanttYear = lastInitializedGanttYear !== currentYear;
+        if (isNewGanttYear) {
+            initExpandedMonths(currentYear);
+            lastInitializedGanttYear = currentYear;
+        }
 
         const employees = EmployeeManager.getAll();
         const allLeaves = await getAllLeavesData();
@@ -586,7 +584,7 @@ export const Leaves: LeavesAPI = (() => {
 
         // Set callback for month toggle re-rendering
         setOnMonthToggle(() => {
-            renderGanttView(employees, allLeaves, currentYear);
+            renderGanttView(employees, appState.leaves, currentYear);
             setupMonthToggle();
             setupGanttInteractions();
         });
@@ -606,8 +604,10 @@ export const Leaves: LeavesAPI = (() => {
         // Setup all Gantt interactions (desktop only)
         setupGanttInteractions();
 
-        // Scroll to today's position, centered – wait for rAF + paint
-        setTimeout(() => scrollToToday(), 200);
+        // Scroll to today's position only on initial load / year change
+        if (isNewGanttYear) {
+            setTimeout(() => scrollToToday(), 200);
+        }
     };
 
     /**
@@ -618,8 +618,8 @@ export const Leaves: LeavesAPI = (() => {
         candidate: { id?: string; startDate: string; endDate: string; type: string }
     ): { success: true; mergedLeaves: LeaveEntry[] } | { success: false; reason: string } => {
         const candidateType = candidate.type || 'vacation';
-        let curStart = candidate.startDate;
-        let curEnd = candidate.endDate;
+        const curStart = candidate.startDate;
+        const curEnd = candidate.endDate;
 
         // Kopia wpisów z pominięciem edytowanego urlopu (jeśli ma id)
         const others = candidate.id
@@ -640,26 +640,26 @@ export const Leaves: LeavesAPI = (() => {
             };
         }
 
-        // Scal wpisy tego samego typu, które nachodzą na kandydata
-        const remainingLeaves: LeaveEntry[] = [];
-        for (const existing of others) {
-            const existingType = existing.type || 'vacation';
-            const isOverlap = existing.startDate <= curEnd && existing.endDate >= curStart;
+        // Scal wpisy tego samego typu, które nachodzą na kandydata lub sąsiadują z nim dzień po dniu
+        const candidateWithId: LeaveEntry = {
+            id: candidate.id || `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+            startDate: curStart,
+            endDate: curEnd,
+            type: candidateType,
+        };
 
-            if (isOverlap && existingType === candidateType) {
-                if (existing.startDate < curStart) curStart = existing.startDate;
-                if (existing.endDate > curEnd) curEnd = existing.endDate;
-            } else {
-                remainingLeaves.push(existing);
-            }
-        }
+        const mergedAll = mergeAdjacentLeaves([...others, candidateWithId]);
 
-        // Ponowne sprawdzenie po ewentualnym rozszerzeniu granic
-        const finalOtherTypeOverlap = remainingLeaves.some(existing => {
-            const isOverlap = existing.startDate <= curEnd && existing.endDate >= curStart;
-            const existingType = existing.type || 'vacation';
-            return isOverlap && existingType !== candidateType;
-        });
+        // Ponowne sprawdzenie czy scalony wpis nie nachodzi na urlop innego typu
+        const finalOtherTypeOverlap = mergedAll.some((a, i) =>
+            mergedAll.some((b, j) => {
+                if (i >= j) return false;
+                const typeA = a.type || 'vacation';
+                const typeB = b.type || 'vacation';
+                if (typeA === typeB) return false;
+                return a.startDate <= b.endDate && a.endDate >= b.startDate;
+            })
+        );
 
         if (finalOtherTypeOverlap) {
             return {
@@ -668,15 +668,7 @@ export const Leaves: LeavesAPI = (() => {
             };
         }
 
-        const mergedEntry: LeaveEntry = {
-            id: candidate.id || `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-            startDate: curStart,
-            endDate: curEnd,
-            type: candidateType,
-        };
-
-        remainingLeaves.push(mergedEntry);
-        return { success: true, mergedLeaves: remainingLeaves };
+        return { success: true, mergedLeaves: mergedAll };
     };
 
     /**
@@ -1148,7 +1140,8 @@ export const Leaves: LeavesAPI = (() => {
             cell.classList.remove('has-content');
         });
 
-        const filteredLeaves = leaves
+        const coalescedLeaves = mergeAdjacentLeaves(leaves);
+        const filteredLeaves = coalescedLeaves
             .filter((leave) => {
                 if (!leave.id || !leave.startDate || !leave.endDate) return false;
                 if (!activeFilters.has(leave.type || 'vacation')) return false;

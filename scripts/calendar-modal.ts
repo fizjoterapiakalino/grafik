@@ -60,6 +60,11 @@ export const CalendarModal: CalendarModalAPI = (() => {
     let endDatePreview: HTMLElement | null = null;
     let calendarSlider: HTMLElement | null = null;
     let workdaysCounter: HTMLElement | null = null;
+    let workdaysCounterLabel: HTMLElement | null = null;
+    let vacationLimitBox: HTMLElement | null = null;
+    let vacationLimitProgressTrack: HTMLElement | null = null;
+    let vacationLimitProgressFill: HTMLElement | null = null;
+    let employeeNameEl: HTMLElement | null = null;
     let leaveTypeSelect: HTMLSelectElement | null = null;
     let leaveTypeColorIndicator: HTMLElement | null = null;
     let saveSummaryText: HTMLElement | null = null;
@@ -370,18 +375,32 @@ export const CalendarModal: CalendarModalAPI = (() => {
         if (workdaysCounter) {
             if ((leaveTypeSelect?.value || 'vacation') === 'vacation') {
                 const used = countVacationUsage();
-                workdaysCounter.textContent = `${used} / ${currentVacationLimit}`;
-
                 const remaining = currentVacationLimit - used;
-                if (remaining <= 5) {
-                    workdaysCounter.classList.add('limit-warning');
-                } else {
-                    workdaysCounter.classList.remove('limit-warning');
+                const pct = currentVacationLimit > 0 ? Math.min(100, Math.round((used / currentVacationLimit) * 100)) : 0;
+
+                if (workdaysCounterLabel) workdaysCounterLabel.textContent = 'Urlop';
+                workdaysCounter.textContent = `${used} / ${currentVacationLimit} dni`;
+                workdaysCounter.classList.toggle('limit-warning', remaining <= 5 && remaining >= 0);
+                workdaysCounter.classList.toggle('limit-exceeded', remaining < 0);
+
+                if (vacationLimitBox) {
+                    vacationLimitBox.title = remaining >= 0
+                        ? `Wykorzystano ${used} z ${currentVacationLimit} dni (pozostało: ${remaining})`
+                        : `Przekroczono limit o ${Math.abs(remaining)} dni`;
+                }
+                if (vacationLimitProgressTrack) vacationLimitProgressTrack.style.display = '';
+                if (vacationLimitProgressFill) {
+                    vacationLimitProgressFill.style.width = `${pct}%`;
+                    vacationLimitProgressFill.classList.toggle('is-warning', remaining <= 5 && remaining >= 0);
+                    vacationLimitProgressFill.classList.toggle('is-exceeded', remaining < 0);
                 }
             } else {
                 const count = countWorkdaysInSet(singleSelectedDays);
-                workdaysCounter.textContent = String(count);
-                workdaysCounter.classList.remove('limit-warning');
+                if (workdaysCounterLabel) workdaysCounterLabel.textContent = 'Dni robocze';
+                workdaysCounter.textContent = `${count} dni`;
+                workdaysCounter.classList.remove('limit-warning', 'limit-exceeded');
+                if (vacationLimitBox) vacationLimitBox.title = `Wybrane dni robocze: ${count}`;
+                if (vacationLimitProgressTrack) vacationLimitProgressTrack.style.display = 'none';
             }
         }
 
@@ -506,6 +525,11 @@ export const CalendarModal: CalendarModalAPI = (() => {
         endDatePreview = document.getElementById('endDatePreview');
         calendarSlider = document.querySelector('.calendar-slider');
         workdaysCounter = document.getElementById('workdaysCounter');
+        workdaysCounterLabel = document.getElementById('workdaysCounterLabel');
+        vacationLimitBox = document.getElementById('vacationLimitBox');
+        vacationLimitProgressTrack = document.getElementById('vacationLimitProgressTrack');
+        vacationLimitProgressFill = document.getElementById('vacationLimitProgressFill');
+        employeeNameEl = document.getElementById('calendarModalEmployeeName');
         leaveTypeSelect = document.getElementById('leaveTypeSelect') as HTMLSelectElement | null;
         leaveTypeColorIndicator = document.getElementById('leaveTypeColorIndicator');
         saveSummaryText = document.getElementById('saveSummaryText');
@@ -525,6 +549,7 @@ export const CalendarModal: CalendarModalAPI = (() => {
         currentYear = year || new Date().getUTCFullYear();
         currentVacationLimit = limits.totalLimit || 26;
         currentEmployeeName = employeeName;
+        if (employeeNameEl) employeeNameEl.textContent = employeeName;
         visibleStartMonth = Math.max(0, monthIndex);
         visibleMonthCount = limits.visibleMonthCount || 12;
 
@@ -563,6 +588,11 @@ export const CalendarModal: CalendarModalAPI = (() => {
         endDatePreview = null;
         calendarSlider = null;
         workdaysCounter = null;
+        workdaysCounterLabel = null;
+        vacationLimitBox = null;
+        vacationLimitProgressTrack = null;
+        vacationLimitProgressFill = null;
+        employeeNameEl = null;
         leaveTypeSelect = null;
         leaveTypeColorIndicator = null;
         saveSummaryText = null;

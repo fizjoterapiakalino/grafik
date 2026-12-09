@@ -56,6 +56,12 @@ interface ChangesAPI {
 export const Changes: ChangesAPI = (() => {
     let changesTableBody: HTMLElement | null = null;
     let changesHeaderRow: HTMLElement | null = null;
+    let changesArchiveSection: HTMLElement | null = null;
+    let changesArchiveHeaderRow: HTMLElement | null = null;
+    let changesArchiveTableBody: HTMLElement | null = null;
+    let changesArchiveContent: HTMLElement | null = null;
+    let changesArchiveCount: HTMLElement | null = null;
+    let toggleArchiveMonthsBtn: HTMLButtonElement | null = null;
     let yearSelect: HTMLSelectElement | null = null;
     let printButton: HTMLElement | null = null;
     let appState: AppState = { changesCells: {} };
@@ -64,14 +70,20 @@ export const Changes: ChangesAPI = (() => {
     let isDestroyed = false;
     let abortController: AbortController | null = null;
 
+    const getAllPeriodRows = (): HTMLTableRowElement[] => {
+        return Array.from(
+            document.querySelectorAll<HTMLTableRowElement>('#changesTableBody tr[data-start-date], #changesArchiveTableBody tr[data-start-date]')
+        );
+    };
+
     const handleAppSearch = (e: Event): void => {
         const searchTerm = ((e as CustomEvent<{ searchTerm?: string }>)?.detail?.searchTerm || '').toLowerCase();
-        document.querySelectorAll('#changesTableBody tr').forEach((row) => {
-            const hasEmployee = Array.from((row as HTMLTableRowElement).cells).some((cell, index) => {
+        getAllPeriodRows().forEach((row) => {
+            const hasEmployee = Array.from(row.cells).some((cell, index) => {
                 if (index === 0) return false;
                 return cell.textContent?.toLowerCase().includes(searchTerm) || false;
             });
-            (row as HTMLElement).style.display = hasEmployee || searchTerm === '' ? '' : 'none';
+            row.style.display = hasEmployee || searchTerm === '' ? '' : 'none';
         });
     };
 
@@ -100,39 +112,125 @@ export const Changes: ChangesAPI = (() => {
         });
     };
 
+    const createPeriodRow = (period: Period, index: number, isCurrent: boolean): HTMLTableRowElement => {
+        const tr = document.createElement('tr');
+        tr.dataset.startDate = period.start;
+        tr.dataset.endDate = period.end;
+        tr.dataset.periodIndex = String(index);
+        const start = toUTCDate(period.start);
+        const end = toUTCDate(period.end);
+        const currentBadge = isCurrent ? '<span class="current-period-badge">Trwający</span>' : '';
+
+        tr.innerHTML = `
+            <td class="period-cell">
+                <span class="collapse-toggle"><i class="fas fa-chevron-down"></i></span>
+                <span class="period-range-text">${start.getUTCDate()}.${(start.getUTCMonth() + 1).toString().padStart(2, '0')} - ${end.getUTCDate()}.${(end.getUTCMonth() + 1).toString().padStart(2, '0')}</span>
+                ${currentBadge}
+            </td>
+            <td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+            <td class="leaves-cell"></td>
+        `;
+        return tr;
+    };
+
+    const createSectionDividerRow = (label: string, variant: 'current' | 'completed'): HTMLTableRowElement => {
+        const tr = document.createElement('tr');
+        tr.className = `changes-section-divider changes-section-divider--${variant}`;
+        const icon = variant === 'completed' ? 'fa-check-circle' : 'fa-calendar-week';
+        tr.innerHTML = `<td colspan="9"><i class="fas ${icon}" aria-hidden="true"></i> <span>${escapeHTML(label)}</span></td>`;
+        return tr;
+    };
+
+    const renderArchiveSection = (completedPastMonths: Array<{ period: Period; index: number }>): void => {
+        if (!changesArchiveSection || !changesArchiveTableBody) return;
+        if (completedPastMonths.length === 0) {
+            changesArchiveSection.style.display = 'none';
+            return;
+        }
+
+        completedPastMonths.forEach(({ period, index }) => {
+            changesArchiveTableBody!.appendChild(createPeriodRow(period, index, false));
+        });
+        if (changesArchiveCount) {
+            changesArchiveCount.textContent = String(completedPastMonths.length);
+        }
+        changesArchiveSection.style.display = '';
+        if (changesArchiveContent) changesArchiveContent.style.display = 'none';
+        if (toggleArchiveMonthsBtn) {
+            toggleArchiveMonthsBtn.setAttribute('aria-expanded', 'false');
+            toggleArchiveMonthsBtn.classList.remove('is-open');
+        }
+    };
+
     const renderTable = (periods: Period[]): void => {
         if (!changesHeaderRow || !changesTableBody) return;
 
-        changesHeaderRow.innerHTML = '';
         const headers = [
             'Okres', 'HYDRO 7:00-14:30', 'MASAŻ 7-14:30', 'FIZYKO 7-14:30', 'SALA 7-14:30',
             'MASAŻ 10:30-18:00', 'FIZYKO 10:30-18:00', 'SALA 10:30-18:00', 'URLOPY',
         ];
-        headers.forEach((headerText) => {
-            const th = document.createElement('th');
-            th.textContent = headerText;
-            changesHeaderRow!.appendChild(th);
-        });
+
+        const renderHeaders = (targetRow: HTMLElement | null): void => {
+            if (!targetRow) return;
+            targetRow.innerHTML = '';
+            headers.forEach((headerText) => {
+                const th = document.createElement('th');
+                th.textContent = headerText;
+                targetRow.appendChild(th);
+            });
+        };
+
+        renderHeaders(changesHeaderRow);
+        renderHeaders(changesArchiveHeaderRow);
 
         changesTableBody.innerHTML = '';
-        periods.forEach((period, index) => {
-            const tr = document.createElement('tr');
-            tr.dataset.startDate = period.start;
-            tr.dataset.endDate = period.end;
-            tr.dataset.periodIndex = String(index);
-            const start = toUTCDate(period.start);
-            const end = toUTCDate(period.end);
+        if (changesArchiveTableBody) {
+            changesArchiveTableBody.innerHTML = '';
+        }
 
-            tr.innerHTML = `
-                <td class="period-cell">
-                    <span class="collapse-toggle"><i class="fas fa-chevron-down"></i></span>
-                    ${start.getUTCDate()}.${(start.getUTCMonth() + 1).toString().padStart(2, '0')} - ${end.getUTCDate()}.${(end.getUTCMonth() + 1).toString().padStart(2, '0')}
-                </td>
-                <td></td><td></td><td></td><td></td><td></td><td></td><td></td>
-                <td class="leaves-cell"></td>
-            `;
-            changesTableBody!.appendChild(tr);
-        });
+        const now = new Date();
+        const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+        const currentMonthStart = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1));
+
+        const indexedPeriods = periods.map((period, index) => ({
+            period,
+            index,
+            start: toUTCDate(period.start),
+            end: toUTCDate(period.end),
+        }));
+
+        if (currentYear < now.getFullYear()) {
+            indexedPeriods.forEach(({ period, index }) => {
+                changesTableBody!.appendChild(createPeriodRow(period, index, false));
+            });
+            if (changesArchiveSection) changesArchiveSection.style.display = 'none';
+            return;
+        }
+
+        const activeAndFuture = indexedPeriods.filter(({ end }) => end >= today);
+        const completedCurrentMonth = indexedPeriods.filter(({ end }) => end < today && end >= currentMonthStart);
+        const completedPastMonths = indexedPeriods.filter(({ end }) => end < currentMonthStart);
+
+        if (activeAndFuture.length > 0) {
+            if (completedCurrentMonth.length > 0) {
+                changesTableBody.appendChild(createSectionDividerRow('Trwający i przyszłe okresy', 'current'));
+            }
+            activeAndFuture.forEach(({ period, index, start, end }) => {
+                const isCurrent = today >= start && today <= end;
+                const tr = createPeriodRow(period, index, isCurrent);
+                if (isCurrent) tr.classList.add('current-period');
+                changesTableBody!.appendChild(tr);
+            });
+        }
+
+        if (completedCurrentMonth.length > 0) {
+            changesTableBody.appendChild(createSectionDividerRow('Zakończone tygodnie (bieżący miesiąc)', 'completed'));
+            completedCurrentMonth.forEach(({ period, index }) => {
+                changesTableBody!.appendChild(createPeriodRow(period, index, false));
+            });
+        }
+
+        renderArchiveSection(completedPastMonths);
     };
 
     const getAllLeavesData = async (): Promise<Record<string, unknown>> => {
@@ -151,8 +249,7 @@ export const Changes: ChangesAPI = (() => {
         const now = new Date();
         const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
 
-        document.querySelectorAll('#changesTableBody tr').forEach((row) => {
-            const tr = row as HTMLTableRowElement;
+        getAllPeriodRows().forEach((tr) => {
             const periodStart = toUTCDate(tr.dataset.startDate || '');
             const periodEnd = toUTCDate(tr.dataset.endDate || '');
             const leavesCell = tr.querySelector('.leaves-cell');
@@ -272,8 +369,7 @@ export const Changes: ChangesAPI = (() => {
     };
 
     const renderChangesContent = (): void => {
-        document.querySelectorAll('#changesTableBody tr').forEach((row) => {
-            const tr = row as HTMLTableRowElement;
+        getAllPeriodRows().forEach((tr) => {
             const period = tr.dataset.startDate || '';
             const periodEnd = tr.dataset.endDate || '';
 
@@ -335,9 +431,10 @@ export const Changes: ChangesAPI = (() => {
                 color: PdfHeaderColors.text,
             }));
 
-        const tableBody = Array.from(table.querySelectorAll('tbody tr')).map((row) => {
-            const tr = row as HTMLTableRowElement;
-            const cells = Array.from(tr.cells);
+        const tableBody = getAllPeriodRows()
+            .sort((a, b) => Number(a.dataset.periodIndex || 0) - Number(b.dataset.periodIndex || 0))
+            .map((tr) => {
+                const cells = Array.from(tr.cells);
 
             return cells.map((cell, cellIndex) => {
                 let textContent = '';
@@ -449,6 +546,12 @@ export const Changes: ChangesAPI = (() => {
         const getElements = (): boolean => {
             changesTableBody = document.getElementById('changesTableBody');
             changesHeaderRow = document.getElementById('changesHeaderRow');
+            changesArchiveSection = document.getElementById('changesArchiveSection');
+            changesArchiveHeaderRow = document.getElementById('changesArchiveHeaderRow');
+            changesArchiveTableBody = document.getElementById('changesArchiveTableBody');
+            changesArchiveContent = document.getElementById('changesArchiveContent');
+            changesArchiveCount = document.getElementById('changesArchiveCount');
+            toggleArchiveMonthsBtn = document.getElementById('toggleArchiveMonthsBtn') as HTMLButtonElement | null;
             yearSelect = document.getElementById('changesYearSelect') as HTMLSelectElement | null;
             return !!(changesTableBody && changesHeaderRow && yearSelect);
         };
@@ -492,25 +595,40 @@ export const Changes: ChangesAPI = (() => {
 
         const signal = abortController?.signal;
 
-        tableBody.addEventListener('click', (event: Event) => {
-            const target = event.target as HTMLElement;
-            const firstCell = target.closest('td:first-child');
+        const bindRowCollapse = (tbody: HTMLElement | null): void => {
+            if (!tbody) return;
+            tbody.addEventListener('click', (event: Event) => {
+                const target = event.target as HTMLElement;
+                const firstCell = target.closest('td:first-child');
 
-            if (firstCell) {
-                const row = firstCell.closest('tr');
-                if (row) {
-                    const isCollapsed = row.classList.contains('collapsed');
-                    if (isCollapsed) {
-                        row.classList.remove('collapsed');
-                        row.classList.add('expanded');
-                    } else {
-                        row.classList.add('collapsed');
-                        row.classList.remove('expanded');
+                if (firstCell) {
+                    const row = firstCell.closest('tr[data-start-date]');
+                    if (row) {
+                        const isCollapsed = row.classList.contains('collapsed');
+                        if (isCollapsed) {
+                            row.classList.remove('collapsed');
+                            row.classList.add('expanded');
+                        } else {
+                            row.classList.add('collapsed');
+                            row.classList.remove('expanded');
+                        }
                     }
+                    event.stopPropagation();
                 }
-                event.stopPropagation();
-            }
-        }, signal ? { capture: true, signal } : true);
+            }, signal ? { capture: true, signal } : true);
+        };
+
+        bindRowCollapse(tableBody);
+        bindRowCollapse(changesArchiveTableBody);
+
+        if (toggleArchiveMonthsBtn && changesArchiveContent) {
+            toggleArchiveMonthsBtn.addEventListener('click', () => {
+                const isOpen = changesArchiveContent!.style.display !== 'none';
+                changesArchiveContent!.style.display = isOpen ? 'none' : '';
+                toggleArchiveMonthsBtn!.setAttribute('aria-expanded', String(!isOpen));
+                toggleArchiveMonthsBtn!.classList.toggle('is-open', !isOpen);
+            }, signal ? { signal } : undefined);
+        }
 
         const now = new Date();
         const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
