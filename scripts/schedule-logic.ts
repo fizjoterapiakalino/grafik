@@ -134,7 +134,8 @@ interface ScheduleLogicAPI {
     getUpcomingLeaves(
         employees: Record<string, UpcomingLeaveEmployee> | null | undefined,
         leavesData: Record<string, UpcomingLeaveEntryInput[]> | null | undefined,
-        todayStr?: string
+        todayStr?: string,
+        maxDaysAhead?: number
     ): UpcomingLeaveItem[];
 }
 
@@ -479,12 +480,16 @@ export const ScheduleLogic: ScheduleLogicAPI = (() => {
     const getUpcomingLeaves = (
         employees: Record<string, UpcomingLeaveEmployee> | null | undefined,
         leavesData: Record<string, UpcomingLeaveEntryInput[]> | null | undefined,
-        todayStr?: string
+        todayStr?: string,
+        maxDaysAhead = 14
     ): UpcomingLeaveItem[] => {
         if (!employees || !leavesData) return [];
 
         const effectiveToday = todayStr && ISO_DATE_RE.test(todayStr) ? todayStr : getLocalTodayIso();
         const referenceYear = Number(effectiveToday.slice(0, 4));
+        const [tY, tM, tD] = effectiveToday.split('-').map(Number);
+        const horizonDate = new Date(Date.UTC(tY, tM - 1, tD + Math.max(0, maxDaysAhead)));
+        const maxStartDateStr = horizonDate.toISOString().split('T')[0];
         const leaveColors = AppConfig.leaves.leaveTypeColors as unknown as Record<string, string>;
         const seen = new Set<string>();
         const items: UpcomingLeaveItem[] = [];
@@ -510,7 +515,7 @@ export const ScheduleLogic: ScheduleLogicAPI = (() => {
                     ? [leave.startDate, leave.endDate]
                     : [leave.endDate, leave.startDate];
 
-                if (endDate < effectiveToday) return;
+                if (endDate < effectiveToday || startDate > maxStartDateStr) return;
 
                 const leaveType = leave.type || 'vacation';
                 const dedupeKey = `${employeeId}|${startDate}|${endDate}|${leaveType}`;

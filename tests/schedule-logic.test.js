@@ -402,6 +402,19 @@ describe('ScheduleLogic', () => {
             ]);
         });
 
+        test('should limit upcoming leaves to 14 days ahead by default', () => {
+            const leavesData = {
+                'Jan K.': [
+                    { id: '1', type: 'vacation', startDate: '2026-12-02', endDate: '2026-12-04' }, // +14 days (included)
+                    { id: '2', type: 'vacation', startDate: '2026-12-03', endDate: '2026-12-05' }, // +15 days (excluded)
+                ],
+            };
+
+            const result = ScheduleLogic.getUpcomingLeaves(employees, leavesData, '2026-11-18');
+            expect(result).toHaveLength(1);
+            expect(result[0].startDate).toBe('2026-12-02');
+        });
+
         test('should return empty array for missing inputs or invalid dates', () => {
             expect(ScheduleLogic.getUpcomingLeaves(null, {})).toEqual([]);
             expect(ScheduleLogic.getUpcomingLeaves(employees, {

@@ -17,4 +17,23 @@
     <tbody id="changesTableBody"></tbody>
 </table>
 
+<section id="changesArchiveSection" class="changes-archive-section" style="display: none;">
+    <button type="button" id="toggleArchiveMonthsBtn" class="changes-archive-toggle" aria-expanded="false">
+        <span class="changes-archive-toggle-left">
+            <i class="fas fa-history" aria-hidden="true"></i>
+            <span>Zakończone miesiące</span>
+            <span id="changesArchiveCount" class="changes-archive-count">0</span>
+        </span>
+        <i class="fas fa-chevron-down changes-archive-chevron" aria-hidden="true"></i>
+    </button>
+    <div id="changesArchiveContent" class="changes-archive-content" style="display: none;">
+        <table id="changesArchiveTable" class="changes-table changes-archive-table">
+            <thead>
+                <tr id="changesArchiveHeaderRow"></tr>
+            </thead>
+            <tbody id="changesArchiveTableBody"></tbody>
+        </table>
+    </div>
+</section>
+
 

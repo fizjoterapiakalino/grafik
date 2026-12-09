@@ -60,7 +60,7 @@ export interface AppConfigType {
     debug?: boolean;
 }
 
-export const APP_VERSION = '2.2.0';
+export const APP_VERSION = '2.2.1';
 
 export const AppConfig: AppConfigType = {
     version: APP_VERSION,
@@ -376,6 +376,103 @@ export function isHoliday(date: Date): boolean {
     if (checkDate(zieloneSwiatki)) return true;
 
     return false;
+}
+
+/**
+ * Sprawdza czy w danym miesiącu (0-11) wypada święto ustawowe w sobotę
+ * (warunek uprawniający do odbioru / wybicia dnia wolnego za święto).
+ */
+export function hasSaturdayHolidayInMonth(year: number, month: number): boolean {
+    const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    for (let day = 1; day <= daysInMonth; day++) {
+        const date = new Date(Date.UTC(year, month, day));
+        if (date.getUTCDay() === 6 && isHoliday(date)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Sprawdza czy w przedziale dat (YYYY-MM-DD) którykolwiek z objętych miesięcy
+ * zawiera święto wypadające w sobotę.
+ */
+export function hasSaturdayHolidayInRange(startDate: string, endDate: string): boolean {
+    if (!startDate || !endDate) return false;
+    const [normStart, normEnd] = startDate <= endDate ? [startDate, endDate] : [endDate, startDate];
+    const [sY, sM] = normStart.split('-').map(Number);
+    const [eY, eM] = normEnd.split('-').map(Number);
+    if (!sY || !sM || !eY || !eM) return false;
+
+    let year = sY;
+    let month = sM - 1;
+    const endYear = eY;
+    const endMonth = eM - 1;
+
+    while (year < endYear || (year === endYear && month <= endMonth)) {
+        if (hasSaturdayHolidayInMonth(year, month)) {
+            return true;
+        }
+        month++;
+        if (month > 11) {
+            month = 0;
+            year++;
+        }
+    }
+    return false;
+}
+
+/**
+ * Automatycznie łączy sąsiadujące (dzień po dniu) lub nakładające się urlopy tego samego typu
+ * w jeden ciągły okres.
+ */
+export function mergeAdjacentLeaves<T extends { id: string; startDate: string; endDate: string; type?: string }>(
+    leaves: T[]
+): T[] {
+    if (!Array.isArray(leaves) || leaves.length <= 1) {
+        return Array.isArray(leaves) ? leaves.map((item) => ({ ...item })) : [];
+    }
+
+    const sorted = leaves
+        .filter((l) => Boolean(l && l.startDate && l.endDate))
+        .map((l) => ({
+            ...l,
+            type: l.type || 'vacation',
+        }))
+        .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
+
+    const result: T[] = [];
+
+    const getNextDayIso = (isoDate: string): string => {
+        const [y, m, d] = isoDate.split('-').map(Number);
+        const next = new Date(Date.UTC(y, m - 1, d + 1));
+        return next.toISOString().split('T')[0];
+    };
+
+    for (const current of sorted) {
+        const currentType = current.type || 'vacation';
+        let merged = false;
+
+        for (let i = result.length - 1; i >= 0; i--) {
+            const prev = result[i];
+            if ((prev.type || 'vacation') !== currentType) continue;
+
+            const prevNextDay = getNextDayIso(prev.endDate);
+            if (current.startDate <= prevNextDay) {
+                if (current.endDate > prev.endDate) {
+                    prev.endDate = current.endDate;
+                }
+                merged = true;
+                break;
+            }
+        }
+
+        if (!merged) {
+            result.push({ ...current });
+        }
+    }
+
+    return result;
 }
 
 /**
