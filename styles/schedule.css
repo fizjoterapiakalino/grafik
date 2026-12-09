@@ -758,7 +758,7 @@ td.split-cell {
 
 /* Fix dla Firefox: height: 1px powoduje, że wrapper ma 1px wysokości.
    height: 100% pozwala dziecku rozszerzyć się na całą wysokość komórki. */
-@-moz-document url-prefix() {
+@supports (-moz-appearance: none) {
     td.split-cell {
         height: 100%;
     }

@@ -253,7 +253,7 @@ h3,
 .toast::before {
     content: '\f00c';
     /* FontAwesome check icon */
-    font-family: 'Font Awesome 6 Free', 'Font Awesome 5 Free';
+    font-family: 'Font Awesome 6 Free', 'Font Awesome 5 Free', sans-serif;
     font-weight: 900;
     display: inline-flex;
     align-items: center;

@@ -96,7 +96,7 @@ export const Router: RouterAPI = (() => {
     const ensurePdfServicesStarted = (): void => {
         if (pdfServicesStarted) return;
         pdfServicesStarted = true;
-        PdfService.fetchAndCachePdfLinks();
+        void PdfService.fetchAndCachePdfLinks();
     };
 
     const navigate = async (): Promise<void> => {

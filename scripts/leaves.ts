@@ -239,13 +239,13 @@ export const Leaves: LeavesAPI = (() => {
 
         if (event.ctrlKey && event.key === 'z') {
             event.preventDefault();
-            undoLastAction();
+            void undoLastAction();
             return;
         }
 
         if (event.key === 'Delete' || event.key === 'Backspace') {
             event.preventDefault();
-            clearCellLeaves(activeCell);
+            void clearCellLeaves(activeCell);
         }
     };
 

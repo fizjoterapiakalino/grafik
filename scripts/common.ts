@@ -422,6 +422,31 @@ export function hasSaturdayHolidayInRange(startDate: string, endDate: string): b
     return false;
 }
 
+const getNextDayIso = (isoDate: string): string => {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    const next = new Date(Date.UTC(y, m - 1, d + 1));
+    return next.toISOString().split('T')[0];
+};
+
+const tryMergeLeaveIntoList = <T extends { startDate: string; endDate: string; type?: string }>(
+    list: T[],
+    current: T
+): boolean => {
+    const currentType = current.type || 'vacation';
+    for (let i = list.length - 1; i >= 0; i--) {
+        const prev = list[i];
+        if ((prev.type || 'vacation') !== currentType) continue;
+
+        if (current.startDate <= getNextDayIso(prev.endDate)) {
+            if (current.endDate > prev.endDate) {
+                prev.endDate = current.endDate;
+            }
+            return true;
+        }
+    }
+    return false;
+};
+
 /**
  * Automatycznie łączy sąsiadujące (dzień po dniu) lub nakładające się urlopy tego samego typu
  * w jeden ciągły okres.
@@ -434,44 +459,16 @@ export function mergeAdjacentLeaves<T extends { id: string; startDate: string; e
     }
 
     const sorted = leaves
-        .filter((l) => Boolean(l && l.startDate && l.endDate))
-        .map((l) => ({
-            ...l,
-            type: l.type || 'vacation',
-        }))
+        .filter((l) => Boolean(l?.startDate && l?.endDate))
+        .map((l) => ({ ...l, type: l.type || 'vacation' }))
         .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
 
     const result: T[] = [];
-
-    const getNextDayIso = (isoDate: string): string => {
-        const [y, m, d] = isoDate.split('-').map(Number);
-        const next = new Date(Date.UTC(y, m - 1, d + 1));
-        return next.toISOString().split('T')[0];
-    };
-
     for (const current of sorted) {
-        const currentType = current.type || 'vacation';
-        let merged = false;
-
-        for (let i = result.length - 1; i >= 0; i--) {
-            const prev = result[i];
-            if ((prev.type || 'vacation') !== currentType) continue;
-
-            const prevNextDay = getNextDayIso(prev.endDate);
-            if (current.startDate <= prevNextDay) {
-                if (current.endDate > prev.endDate) {
-                    prev.endDate = current.endDate;
-                }
-                merged = true;
-                break;
-            }
-        }
-
-        if (!merged) {
+        if (!tryMergeLeaveIntoList(result, current)) {
             result.push({ ...current });
         }
     }
-
     return result;
 }
 

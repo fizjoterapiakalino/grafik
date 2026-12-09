@@ -790,7 +790,6 @@
     padding: 6px 14px;
     height: 34px;
     min-width: 75px;
-    border: none;
     border-radius: 6px;
     background: #fee2e2;
     color: #991b1b;
@@ -800,7 +799,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
     order: 3;
     margin-right: 4px;
     border: 1px solid #fecaca;
@@ -1319,7 +1318,6 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    border-top: 1px dashed rgba(0, 0, 0, 0.1);
 }
 
 .queue-header {

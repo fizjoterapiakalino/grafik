@@ -231,7 +231,7 @@ app.get('/health', (req, res) => {
 loadDataFromFile();
 
 // Uruchom scraping przy starcie (w tle)
-scrapePdfLinks();
+void scrapePdfLinks();
 
 // Uruchom scraping co godzinę
 setInterval(scrapePdfLinks, SCRAPING_INTERVAL_MS);

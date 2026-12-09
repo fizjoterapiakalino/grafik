@@ -762,7 +762,7 @@ export const ScheduleUI: ScheduleUIAPI = (() => {
         }, 1000);
 
         // Załaduj dane o urlopach i harmonogramie zmian w tle
-        Promise.all([_loadLeavesData(), _loadChangesData()]).then(() => {
+        void Promise.all([_loadLeavesData(), _loadChangesData()]).then(() => {
             // Po załadowaniu danych, odśwież tabelę żeby wyświetlić badge'y, pasek urlopów i workload
             renderTable();
             _subscribeToLeavesData();

@@ -141,6 +141,27 @@ export const Changes: ChangesAPI = (() => {
         return tr;
     };
 
+    const renderArchiveSection = (completedPastMonths: Array<{ period: Period; index: number }>): void => {
+        if (!changesArchiveSection || !changesArchiveTableBody) return;
+        if (completedPastMonths.length === 0) {
+            changesArchiveSection.style.display = 'none';
+            return;
+        }
+
+        completedPastMonths.forEach(({ period, index }) => {
+            changesArchiveTableBody!.appendChild(createPeriodRow(period, index, false));
+        });
+        if (changesArchiveCount) {
+            changesArchiveCount.textContent = String(completedPastMonths.length);
+        }
+        changesArchiveSection.style.display = '';
+        if (changesArchiveContent) changesArchiveContent.style.display = 'none';
+        if (toggleArchiveMonthsBtn) {
+            toggleArchiveMonthsBtn.setAttribute('aria-expanded', 'false');
+            toggleArchiveMonthsBtn.classList.remove('is-open');
+        }
+    };
+
     const renderTable = (periods: Period[]): void => {
         if (!changesHeaderRow || !changesTableBody) return;
 
@@ -178,9 +199,7 @@ export const Changes: ChangesAPI = (() => {
             end: toUTCDate(period.end),
         }));
 
-        const isPastYear = currentYear < now.getFullYear();
-
-        if (isPastYear) {
+        if (currentYear < now.getFullYear()) {
             indexedPeriods.forEach(({ period, index }) => {
                 changesTableBody!.appendChild(createPeriodRow(period, index, false));
             });
@@ -211,24 +230,7 @@ export const Changes: ChangesAPI = (() => {
             });
         }
 
-        if (changesArchiveSection && changesArchiveTableBody) {
-            if (completedPastMonths.length > 0) {
-                completedPastMonths.forEach(({ period, index }) => {
-                    changesArchiveTableBody!.appendChild(createPeriodRow(period, index, false));
-                });
-                if (changesArchiveCount) {
-                    changesArchiveCount.textContent = String(completedPastMonths.length);
-                }
-                changesArchiveSection.style.display = '';
-                if (changesArchiveContent) changesArchiveContent.style.display = 'none';
-                if (toggleArchiveMonthsBtn) {
-                    toggleArchiveMonthsBtn.setAttribute('aria-expanded', 'false');
-                    toggleArchiveMonthsBtn.classList.remove('is-open');
-                }
-            } else {
-                changesArchiveSection.style.display = 'none';
-            }
-        }
+        renderArchiveSection(completedPastMonths);
     };
 
     const getAllLeavesData = async (): Promise<Record<string, unknown>> => {

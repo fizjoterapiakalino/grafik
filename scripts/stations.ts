@@ -1709,13 +1709,13 @@ export const Stations: StationsAPI = (() => {
 
                     if (remaining > 0 && remaining <= threshold && !notifState.warningSent) {
                         notifState.warningSent = true;
-                        sendNotification(`Ostrzeżenie: ${station.name}`, `Zbliża się koniec. Pozostało: ${formatTime(remaining)}`, [200, 100, 200]);
+                        void sendNotification(`Ostrzeżenie: ${station.name}`, `Zbliża się koniec. Pozostało: ${formatTime(remaining)}`, [200, 100, 200]);
                     }
 
                     if (remaining <= 0) {
                         if (!notifState.finishedSent) {
                             notifState.finishedSent = true;
-                            sendNotification(`Koniec: ${station.name}`, `Czas zabiegu upłynął (00:00)`, [1000]);
+                            void sendNotification(`Koniec: ${station.name}`, `Czas zabiegu upłynął (00:00)`, [1000]);
                         }
                         if (!station.startTime || !station.duration) {
                             continue;
@@ -3113,14 +3113,14 @@ export const Stations: StationsAPI = (() => {
         switch (action) {
             case 'start-simple':
                 if (station.status === 'FREE') {
-                    startSimpleTreatment(room, station);
+                    void startSimpleTreatment(room, station);
                 }
                 break;
             case 'start-treatment':
                 if (station.status === 'FREE' && treatmentId) {
                     const treatment = room.treatments.find(t => t.id === treatmentId);
                     if (treatment && isTreatmentAvailable(room, treatment)) {
-                        startMultiTreatment(room, station, treatment);
+                        void startMultiTreatment(room, station, treatment);
                     }
                 }
                 break;
@@ -3128,18 +3128,18 @@ export const Stations: StationsAPI = (() => {
                 if (station.status === 'FREE' && treatmentId) {
                     const treatment = room.treatments.find(t => t.id === treatmentId);
                     if (treatment && isTherapyMassageTreatment(treatment.id)) {
-                        addToQueue(station, treatment.id, treatment.duration);
+                        void addToQueue(station, treatment.id, treatment.duration);
                     }
                 }
                 break;
             case 'cancel':
             case 'release':
-                releaseStation(station);
+                void releaseStation(station);
                 break;
             case 'add-to-queue':
                 // Simple rooms: add directly with default treatment
                 if (station.status !== 'FREE' || isAwaitingTherapyStartStation(station)) {
-                    addToQueue(station, station.id, room.defaultDuration);
+                    void addToQueue(station, station.id, room.defaultDuration);
                 }
                 break;
             case 'show-queue-treatments':
@@ -3153,7 +3153,7 @@ export const Stations: StationsAPI = (() => {
                 if (treatmentId) {
                     const treatment = room.treatments.find(t => t.id === treatmentId);
                     if (treatment) {
-                        addToQueue(station, treatment.id, treatment.duration);
+                        void addToQueue(station, treatment.id, treatment.duration);
                     }
                 }
                 // Close the picker
@@ -3163,11 +3163,11 @@ export const Stations: StationsAPI = (() => {
                 break;
             case 'remove-from-queue':
                 if (employeeId) {
-                    removeFromQueue(station, employeeId);
+                    void removeFromQueue(station, employeeId);
                 }
                 break;
             case 'start-queue':
-                processQueue(station, true);
+                void processQueue(station, true);
                 break;
             case 'move-queue-up':
                 if (employeeId && station.queue) {

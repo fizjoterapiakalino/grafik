@@ -284,7 +284,7 @@ export const PdfService: PdfServiceAPI = (() => {
             Shared.setIsoLinkActive(true);
 
             isBackgroundRefreshInProgress = true;
-            fetchFromApi().finally(() => {
+            void fetchFromApi().finally(() => {
                 isBackgroundRefreshInProgress = false;
             });
 

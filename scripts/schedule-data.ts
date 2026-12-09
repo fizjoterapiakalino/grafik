@@ -27,7 +27,7 @@ export const sanitizeAbsenceDates = (dates: unknown): string[] => {
     const validDates = dates
         .filter((d): d is string => typeof d === 'string' && ISO_DATE_REGEX.test(d.trim()))
         .map((d) => d.trim());
-    return Array.from(new Set(validDates)).sort();
+    return Array.from(new Set(validDates)).sort((a, b) => a.localeCompare(b));
 };
 
 const sanitizeTreatmentData = (data: unknown): Record<string, unknown> | null => {

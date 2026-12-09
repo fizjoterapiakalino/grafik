@@ -591,61 +591,48 @@ const getCollapsedWeekBounds = (
     };
 };
 
+const resolveBarEdgePx = (
+    timelineRow: HTMLElement,
+    date: Date,
+    edge: 'left' | 'right'
+): number | null => {
+    const month = date.getUTCMonth();
+    if (expandedMonths.has(month)) {
+        const cell = timelineRow.querySelector(
+            `.gantt-day-cell[data-date="${formatDateString(date)}"]`
+        ) as HTMLElement | null;
+        if (!cell) return null;
+        return edge === 'left' ? cell.offsetLeft : cell.offsetLeft + cell.offsetWidth;
+    }
+
+    const bounds = getCollapsedWeekBounds(timelineRow, date, month);
+    if (!bounds) return null;
+    return edge === 'left' ? bounds.left : bounds.right;
+};
+
 /**
  * Update leave bar positions based on actual DOM cell positions
  * This is needed because collapsed months have dynamic widths (flex: 1)
  */
 const updateLeaveBarPositions = (timelineBody: HTMLElement, year: number): void => {
-    const leaveBars = timelineBody.querySelectorAll('.gantt-leave-bar');
+    const yearStart = new Date(Date.UTC(year, 0, 1));
+    const yearEnd = new Date(Date.UTC(year, 11, 31));
 
-    leaveBars.forEach((bar) => {
+    timelineBody.querySelectorAll('.gantt-leave-bar').forEach((bar) => {
         const leaveBar = bar as HTMLElement;
-        const startDateStr = leaveBar.dataset.start;
-        const endDateStr = leaveBar.dataset.end;
-        const employeeName = leaveBar.dataset.employee;
-
+        const { start: startDateStr, end: endDateStr, employee: employeeName } = leaveBar.dataset;
         if (!startDateStr || !endDateStr || !employeeName) return;
 
-        const timelineRow = leaveBar.closest('.gantt-timeline-row') as HTMLElement;
+        const timelineRow = leaveBar.closest('.gantt-timeline-row') as HTMLElement | null;
         if (!timelineRow) return;
 
         const startDate = parseDate(startDateStr);
         const endDate = parseDate(endDateStr);
-
-        // Clamp to year boundaries
-        const yearStart = new Date(Date.UTC(year, 0, 1));
-        const yearEnd = new Date(Date.UTC(year, 11, 31));
         const effectiveStart = startDate < yearStart ? yearStart : startDate;
         const effectiveEnd = endDate > yearEnd ? yearEnd : endDate;
 
-        const startMonth = effectiveStart.getUTCMonth();
-        const endMonth = effectiveEnd.getUTCMonth();
-
-        const startExpanded = expandedMonths.has(startMonth);
-        const endExpanded = expandedMonths.has(endMonth);
-
-        let leftPx: number | null = null;
-        let rightPx: number | null = null;
-
-        if (startExpanded) {
-            const startCell = timelineRow.querySelector(
-                `.gantt-day-cell[data-date="${formatDateString(effectiveStart)}"]`
-            ) as HTMLElement | null;
-            if (startCell) leftPx = startCell.offsetLeft;
-        } else {
-            const startBounds = getCollapsedWeekBounds(timelineRow, effectiveStart, startMonth);
-            if (startBounds) leftPx = startBounds.left;
-        }
-
-        if (endExpanded) {
-            const endCell = timelineRow.querySelector(
-                `.gantt-day-cell[data-date="${formatDateString(effectiveEnd)}"]`
-            ) as HTMLElement | null;
-            if (endCell) rightPx = endCell.offsetLeft + endCell.offsetWidth;
-        } else {
-            const endBounds = getCollapsedWeekBounds(timelineRow, effectiveEnd, endMonth);
-            if (endBounds) rightPx = endBounds.right;
-        }
+        const leftPx = resolveBarEdgePx(timelineRow, effectiveStart, 'left');
+        const rightPx = resolveBarEdgePx(timelineRow, effectiveEnd, 'right');
 
         if (leftPx !== null && rightPx !== null) {
             leaveBar.style.left = `${leftPx}px`;
@@ -1178,11 +1165,12 @@ export function showLeaveTypePopup(
             : ''
     );
 
-    const allowHolidayPickup = selStart && selEnd
-        ? hasSaturdayHolidayInRange(selStart, selEnd)
-        : (typeof options.monthIndex === 'number'
-            ? hasSaturdayHolidayInMonth(year, options.monthIndex)
-            : true);
+    let allowHolidayPickup = true;
+    if (selStart && selEnd) {
+        allowHolidayPickup = hasSaturdayHolidayInRange(selStart, selEnd);
+    } else if (typeof options.monthIndex === 'number') {
+        allowHolidayPickup = hasSaturdayHolidayInMonth(year, options.monthIndex);
+    }
 
     const generateTypeButtons = (): string => {
         return Object.entries(LEAVE_TYPES)
@@ -1807,45 +1795,47 @@ const setupGanttCrosshair = (): void => {
         clearRowHighlight();
     };
 
+    const updateRowHighlight = (timelineRow: HTMLElement | null): void => {
+        const empName = timelineRow?.dataset.employee || null;
+        if (empName === lastCrosshairEmp) return;
+
+        clearRowHighlight();
+        if (!empName || !timelineRow) return;
+
+        lastCrosshairEmp = empName;
+        timelineRow.classList.add('gantt-crosshair-row');
+        crosshairTimelineRowEl = timelineRow;
+        const empCell = empCellLookup.get(empName) || null;
+        if (empCell) {
+            empCell.classList.add('gantt-crosshair-row');
+            crosshairEmpEl = empCell;
+        }
+    };
+
+    const updateColumnHighlight = (dayCell: HTMLElement | null): void => {
+        const date = dayCell?.dataset.date || null;
+        if (date === lastCrosshairDate) return;
+
+        clearColumnHighlight();
+        if (!date || !dayCell) return;
+
+        lastCrosshairDate = date;
+        if (crosshairColOverlay) {
+            crosshairColOverlay.style.left = `${dayCell.offsetLeft}px`;
+            crosshairColOverlay.style.width = `${dayCell.offsetWidth}px`;
+            crosshairColOverlay.style.display = '';
+        }
+        const hdr = dayHeaderLookup.get(date) || null;
+        if (hdr) {
+            hdr.classList.add('gantt-crosshair-col');
+            crosshairHdrEl = hdr;
+        }
+    };
+
     timelineBody.addEventListener('mouseover', (e: MouseEvent) => {
         const target = e.target as HTMLElement;
-        const timelineRow = target.closest('.gantt-timeline-row') as HTMLElement | null;
-
-        // ── Row highlight: update independently whenever hovered row changes ──
-        const empName = timelineRow?.dataset.employee || null;
-        if (empName !== lastCrosshairEmp) {
-            clearRowHighlight();
-            if (empName && timelineRow) {
-                lastCrosshairEmp = empName;
-                timelineRow.classList.add('gantt-crosshair-row');
-                crosshairTimelineRowEl = timelineRow;
-                const empCell = empCellLookup.get(empName) || null;
-                if (empCell) {
-                    empCell.classList.add('gantt-crosshair-row');
-                    crosshairEmpEl = empCell;
-                }
-            }
-        }
-
-        // ── Column highlight: update independently whenever hovered date changes ──
-        const dayCell = target.closest('.gantt-day-cell') as HTMLElement | null;
-        const date = dayCell?.dataset.date || null;
-        if (date !== lastCrosshairDate) {
-            clearColumnHighlight();
-            if (date && dayCell) {
-                lastCrosshairDate = date;
-                if (crosshairColOverlay) {
-                    crosshairColOverlay.style.left = `${dayCell.offsetLeft}px`;
-                    crosshairColOverlay.style.width = `${dayCell.offsetWidth}px`;
-                    crosshairColOverlay.style.display = '';
-                }
-                const hdr = dayHeaderLookup.get(date) || null;
-                if (hdr) {
-                    hdr.classList.add('gantt-crosshair-col');
-                    crosshairHdrEl = hdr;
-                }
-            }
-        }
+        updateRowHighlight(target.closest('.gantt-timeline-row') as HTMLElement | null);
+        updateColumnHighlight(target.closest('.gantt-day-cell') as HTMLElement | null);
     });
 
     timelineBody.addEventListener('mouseleave', clearHighlights);
