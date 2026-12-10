@@ -64,7 +64,7 @@
 
 .rotation-control-panel {
     display: grid;
-    grid-template-columns: minmax(74px, 0.5fr) minmax(132px, 0.9fr) minmax(156px, 1fr) auto;
+    grid-template-columns: minmax(74px, 0.5fr) minmax(120px, 0.85fr) minmax(140px, 0.95fr) minmax(150px, 1fr) auto;
     gap: 8px;
     align-items: end;
     padding: 12px;
@@ -391,6 +391,11 @@
     background-color: #dbeafe;
 }
 
+.rotation-team-badge.is-cross-year {
+    color: #475569;
+    background-color: #e2e8f0;
+}
+
 .rotation-period-btn {
     min-height: 34px;
     padding: 7px 10px;
@@ -472,16 +477,42 @@
     color: var(--color-success);
 }
 
+.rotation-substitute-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 6px;
+}
+
 .rotation-substitute-select {
     display: block;
-    width: 100%;
-    margin-top: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
     padding: 5px 6px;
     border: 1px solid rgba(239, 68, 68, 0.25);
     border-radius: var(--border-radius-sm);
     background-color: var(--color-white);
     color: var(--color-gray-700);
     font-size: 0.85rem;
+}
+
+.rotation-suggest-sub-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    color: var(--color-primary-700);
+    background-color: var(--color-primary-50);
+    border: 1px solid var(--color-primary-200);
+    border-radius: var(--border-radius-sm);
+    cursor: pointer;
+}
+
+.rotation-suggest-sub-btn:hover {
+    background-color: var(--color-primary-100);
 }
 
 .rotation-empty {
@@ -583,5 +614,17 @@
 
     .rotation-header {
         flex-direction: column;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rotation-add-period-btn,
+    .rotation-station {
+        transition: none;
+    }
+
+    .rotation-add-period-btn:hover,
+    .rotation-add-period-btn:active {
+        transform: none;
     }
 }

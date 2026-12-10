@@ -9,6 +9,12 @@ const db = dbRaw as unknown as FirestoreDbWrapper;
 type TeamId = 'first' | 'second';
 type Horizon = 'half' | 'year';
 type StationRole = 'hydro' | 'massage' | 'physio' | 'gym';
+export type GenerateMode = 'missing' | 'regenerate';
+
+export interface RotationFairnessState {
+    counts: Record<string, Record<StationRole, number>>;
+    lastRole: Record<string, StationRole>;
+}
 
 interface FixedAssignment {
     role: StationRole;
@@ -75,7 +81,7 @@ interface ChangesRotationAPI {
     destroy(): void;
 }
 
-const STATIONS: RotationStation[] = [
+export const STATIONS: RotationStation[] = [
     { id: 1, label: 'HYDRO 7:00-14:30', shortLabel: 'HYDRO rano', shift: 'morning', role: 'hydro' },
     { id: 2, label: 'MASAŻ 7:00-14:30', shortLabel: 'MASAŻ rano', shift: 'morning', role: 'massage' },
     { id: 3, label: 'FIZYKO 7:00-14:30', shortLabel: 'FIZYKO rano', shift: 'morning', role: 'physio' },
@@ -84,6 +90,290 @@ const STATIONS: RotationStation[] = [
     { id: 6, label: 'FIZYKO 10:30-18:00', shortLabel: 'FIZYKO popoł.', shift: 'afternoon', role: 'physio' },
     { id: 7, label: 'SALA 10:30-18:00', shortLabel: 'SALA popoł.', shift: 'afternoon', role: 'gym' },
 ];
+
+const PRIMARY_ROLES: StationRole[] = ['hydro', 'massage', 'physio'];
+
+export const createFairnessState = (): RotationFairnessState => ({
+    counts: {},
+    lastRole: {},
+});
+
+const ensureEmployeeRoleCounts = (
+    state: RotationFairnessState,
+    employeeId: string,
+): Record<StationRole, number> => {
+    state.counts[employeeId] ??= { hydro: 0, massage: 0, physio: 0, gym: 0 };
+    return state.counts[employeeId];
+};
+
+export const recordRowInFairnessState = (
+    state: RotationFairnessState,
+    cells: Record<number, string[]>,
+    stations: RotationStation[] = STATIONS,
+): void => {
+    stations.forEach((station) => {
+        (cells[station.id] || []).forEach((employeeId) => {
+            const counts = ensureEmployeeRoleCounts(state, employeeId);
+            counts[station.role] = (counts[station.role] || 0) + 1;
+            state.lastRole[employeeId] = station.role;
+        });
+    });
+};
+
+export const isCrossYearRow = (
+    row: Pick<RotationPlanRow, 'sourceYear'>,
+    targetYear: number,
+): boolean => Boolean(row.sourceYear && row.sourceYear !== targetYear);
+
+export const isRotationRowReadOnly = (
+    row: Pick<RotationPlanRow, 'readOnly' | 'period' | 'sourceYear'>,
+    targetYear: number,
+    todayUtc: Date,
+): boolean => {
+    if (row.readOnly) return true;
+    if (isCrossYearRow(row, targetYear)) return true;
+    return new Date(`${row.period.end}T00:00:00Z`) < todayUtc;
+};
+
+export const resolveMorningTeamForPeriodIndex = (
+    periodIndex: number,
+    anchorIndex: number,
+    anchorMorningTeam: TeamId,
+): TeamId => {
+    const otherTeam: TeamId = anchorMorningTeam === 'first' ? 'second' : 'first';
+    return Math.abs(periodIndex - anchorIndex) % 2 === 0 ? anchorMorningTeam : otherTeam;
+};
+
+const seededScoreHash = (value: string): number => {
+    let hash = 2166136261;
+    for (let i = 0; i < value.length; i++) {
+        hash ^= value.codePointAt(i) ?? 0;
+        hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+};
+
+const getTotalPrimaryCount = (
+    fairnessState: RotationFairnessState | undefined,
+    employeeId: string,
+): number => {
+    const counts = fairnessState?.counts[employeeId];
+    if (!counts) return 0;
+    return PRIMARY_ROLES.reduce((sum, role) => sum + (counts[role] || 0), 0);
+};
+
+const compareStationCandidates = (
+    a: string,
+    b: string,
+    role: StationRole,
+    periodKey: string,
+    shift: 'morning' | 'afternoon',
+    isOnLeave?: (employeeId: string) => boolean,
+    fairnessState?: RotationFairnessState,
+): number => {
+    const aOnLeave = isOnLeave?.(a) ? 1 : 0;
+    const bOnLeave = isOnLeave?.(b) ? 1 : 0;
+    if (aOnLeave !== bOnLeave) return aOnLeave - bOnLeave;
+
+    const aRepeated = fairnessState?.lastRole[a] === role ? 1 : 0;
+    const bRepeated = fairnessState?.lastRole[b] === role ? 1 : 0;
+    if (aRepeated !== bRepeated) return aRepeated - bRepeated;
+
+    const aRoleCount = fairnessState?.counts[a]?.[role] || 0;
+    const bRoleCount = fairnessState?.counts[b]?.[role] || 0;
+    if (aRoleCount !== bRoleCount) return aRoleCount - bRoleCount;
+
+    const aPrimaryTotal = getTotalPrimaryCount(fairnessState, a);
+    const bPrimaryTotal = getTotalPrimaryCount(fairnessState, b);
+    if (aPrimaryTotal !== bPrimaryTotal) return aPrimaryTotal - bPrimaryTotal;
+
+    return seededScoreHash(`${periodKey}:${shift}:${role}:${a}`) - seededScoreHash(`${periodKey}:${shift}:${role}:${b}`);
+};
+
+export interface FairAssignParams {
+    teamIds: string[];
+    stationIds: number[];
+    periodKey: string;
+    fixedAssignments: Record<string, FixedAssignment>;
+    shift: 'morning' | 'afternoon';
+    reservedStationIds?: Set<number>;
+    isOnLeave?: (employeeId: string) => boolean;
+    fairnessState?: RotationFairnessState;
+}
+
+export const assignTeamToStationsFair = ({
+    teamIds,
+    stationIds,
+    periodKey,
+    fixedAssignments,
+    shift,
+    reservedStationIds = new Set(),
+    isOnLeave,
+    fairnessState,
+}: FairAssignParams): Record<number, string[]> => {
+    const cells: Record<number, string[]> = {};
+    stationIds.forEach((stationId) => {
+        cells[stationId] = [];
+    });
+
+    const stations = stationIds
+        .map((stationId) => STATIONS.find((station) => station.id === stationId))
+        .filter((station): station is RotationStation => !!station);
+    const gymStation = stations.find((station) => station.role === 'gym' && !reservedStationIds.has(station.id));
+    const primaryStations = stations.filter((station) => station.role !== 'gym' && !reservedStationIds.has(station.id));
+    const assigned = new Set<string>();
+
+    teamIds.forEach((employeeId) => {
+        const fixedAssignment = fixedAssignments[employeeId];
+        if (!fixedAssignment || fixedAssignment.alwaysMorning) return;
+
+        const targetStation = stations.find((station) => station.role === fixedAssignment.role);
+        if (!targetStation) return;
+
+        cells[targetStation.id].push(employeeId);
+        assigned.add(employeeId);
+    });
+
+    const remaining = teamIds.filter((employeeId) => !assigned.has(employeeId));
+
+    primaryStations.forEach((station) => {
+        if (cells[station.id].length > 0 || remaining.length === 0) return;
+
+        remaining.sort((a, b) => compareStationCandidates(
+            a,
+            b,
+            station.role,
+            periodKey,
+            shift,
+            isOnLeave,
+            fairnessState,
+        ));
+        const chosen = remaining.shift();
+        if (chosen) {
+            cells[station.id].push(chosen);
+        }
+    });
+
+    const fallbackStationId = gymStation?.id || primaryStations[primaryStations.length - 1]?.id || stations[stations.length - 1]?.id;
+    if (fallbackStationId) {
+        remaining.forEach((employeeId) => {
+            cells[fallbackStationId].push(employeeId);
+        });
+    }
+
+    return cells;
+};
+
+export interface ComputeTargetPeriodsParams {
+    horizonPeriods: RotationPeriod[];
+    publishedByStart: Map<string, RotationPlanRow>;
+    mode: GenerateMode;
+    todayUtc: Date;
+    targetYear: number;
+}
+
+export const computeTargetPeriodsForGeneration = ({
+    horizonPeriods,
+    publishedByStart,
+    mode,
+    todayUtc,
+    targetYear,
+}: ComputeTargetPeriodsParams): {
+    preservedRows: RotationPlanRow[];
+    periodsToGenerate: RotationPeriod[];
+} => {
+    const horizonStarts = new Set(horizonPeriods.map((period) => period.start));
+    const preservedRows: RotationPlanRow[] = [];
+
+    publishedByStart.forEach((row) => {
+        const locked = isRotationRowReadOnly(row, targetYear, todayUtc);
+        const normalizedRow: RotationPlanRow = {
+            ...row,
+            readOnly: locked,
+        };
+
+        if (mode === 'missing' || locked || !horizonStarts.has(row.period.start)) {
+            preservedRows.push(normalizedRow);
+        }
+    });
+
+    const preservedStarts = new Set(preservedRows.map((row) => row.period.start));
+    const periodsToGenerate = horizonPeriods.filter((period) => {
+        if (new Date(`${period.end}T00:00:00Z`) < todayUtc) return false;
+        return !preservedStarts.has(period.start);
+    });
+
+    return { preservedRows, periodsToGenerate };
+};
+
+export interface SuggestSubstituteParams {
+    row: Pick<RotationPlanRow, 'cells' | 'substitutes'>;
+    absentEmployeeId: string;
+    stationId: number;
+    allVisibleIds: string[];
+    isOnLeave: (employeeId: string) => boolean;
+}
+
+export const suggestSubstituteEmployee = ({
+    row,
+    absentEmployeeId,
+    stationId,
+    allVisibleIds,
+    isOnLeave,
+}: SuggestSubstituteParams): string | null => {
+    const targetStation = STATIONS.find((station) => station.id === stationId);
+    if (!targetStation) return null;
+
+    const alreadySubstituting = new Set(
+        Object.entries(row.substitutes || {})
+            .filter(([empId]) => empId !== absentEmployeeId)
+            .map(([, subId]) => subId),
+    );
+    const assignedInRow = new Set(Object.values(row.cells).flat());
+
+    const isEligible = (candidateId: string): boolean => (
+        candidateId !== absentEmployeeId && !isOnLeave(candidateId)
+    );
+
+    const sameShiftGym = STATIONS.find((station) => station.shift === targetStation.shift && station.role === 'gym');
+    const otherShiftGym = STATIONS.find((station) => station.shift !== targetStation.shift && station.role === 'gym');
+    const sameShiftGymIds = sameShiftGym ? (row.cells[sameShiftGym.id] || []) : [];
+    const otherShiftGymIds = otherShiftGym ? (row.cells[otherShiftGym.id] || []) : [];
+    const unassignedIds = allVisibleIds.filter((id) => !assignedInRow.has(id));
+
+    const tiers: string[][] = [
+        sameShiftGymIds.filter((id) => isEligible(id) && !alreadySubstituting.has(id)),
+        sameShiftGymIds.filter((id) => isEligible(id)),
+        unassignedIds.filter((id) => isEligible(id) && !alreadySubstituting.has(id)),
+        otherShiftGymIds.filter((id) => isEligible(id) && !alreadySubstituting.has(id)),
+    ];
+
+    for (const tier of tiers) {
+        if (tier.length > 0) {
+            const sortedTier = [...tier].sort((a, b) => a.localeCompare(b));
+            return sortedTier[0];
+        }
+    }
+
+    return null;
+};
+
+const buildPublishedPeriodCells = (row: RotationPlanRow): Record<number, ChangesCellState> => {
+    const periodCells: Record<number, ChangesCellState> = {};
+
+    STATIONS.forEach((station) => {
+        const assignedEmployees = [...(row.cells[station.id] || [])];
+        const substitutes = Object.fromEntries(
+            Object.entries(row.substitutes || {}).filter(([employeeId]) => assignedEmployees.includes(employeeId)),
+        );
+
+        periodCells[station.id] = Object.keys(substitutes).length > 0
+            ? { assignedEmployees, substitutes }
+            : { assignedEmployees };
+    });
+
+    return periodCells;
+};
 
 const STORAGE_KEY = 'changesRotationDraft';
 const FIXED_ASSIGNMENTS_KEY = 'changesRotationFixedAssignments';
@@ -100,6 +390,7 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
     let publishedPreviewRows: RotationPlanRow[] = [];
     let leavesData: Record<string, LeaveEntry[]> = {};
     let editingRowIndex: number | null = null;
+    const periodRegenNonce = new Map<string, number>();
 
     const formatPeriod = (period: RotationPeriod): string => {
         return `${formatDate(new Date(period.start))} - ${formatDate(new Date(period.end))}`;
@@ -114,7 +405,11 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
         return new Date(`${period.end}T00:00:00Z`) < getTodayUtc();
     };
 
-    const isRowReadOnly = (row: RotationPlanRow): boolean => Boolean(row.readOnly || isPastPeriod(row.period));
+    const getActiveTargetYear = (): number => draft?.year ?? getSelectedYear();
+
+    const isRowReadOnly = (row: RotationPlanRow, targetYear: number = getActiveTargetYear()): boolean => (
+        isRotationRowReadOnly(row, targetYear, getTodayUtc())
+    );
 
     const getVisibleEmployeeIds = (): string[] => {
         const employees = EmployeeManager.getAll();
@@ -170,67 +465,29 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
         }
     };
 
-    const seededScore = (value: string): number => {
-        let hash = 2166136261;
-        for (let i = 0; i < value.length; i++) {
-            hash ^= value.charCodeAt(i);
-            hash = Math.imul(hash, 16777619);
-        }
-        return hash >>> 0;
-    };
-
-    const shuffleForPeriod = (ids: string[], periodIndex: number, shift: string): string[] => {
-        return [...ids].sort((a, b) => {
-            return seededScore(`${periodIndex}:${shift}:${a}`) - seededScore(`${periodIndex}:${shift}:${b}`);
-        });
-    };
-
     const assignTeamToStations = (
         teamIds: string[],
         stationIds: number[],
-        periodIndex: number,
+        periodKey: string,
         fixedAssignments: Record<string, FixedAssignment>,
         shift: 'morning' | 'afternoon',
         reservedStationIds: Set<number> = new Set(),
+        period?: RotationPeriod,
+        fairnessState?: RotationFairnessState,
     ): Record<number, string[]> => {
-        const cells: Record<number, string[]> = {};
-        stationIds.forEach((stationId) => {
-            cells[stationId] = [];
-        });
-
-        const stations = stationIds
-            .map((stationId) => STATIONS.find((station) => station.id === stationId))
-            .filter((station): station is RotationStation => !!station);
-        const gymStation = stations.find((station) => station.role === 'gym' && !reservedStationIds.has(station.id));
-        const primaryStations = stations.filter((station) => station.role !== 'gym' && !reservedStationIds.has(station.id));
-        const assigned = new Set<string>();
-
-        teamIds.forEach((employeeId) => {
-            const fixedAssignment = fixedAssignments[employeeId];
-            if (!fixedAssignment || fixedAssignment.alwaysMorning) return;
-
-            const targetStation = stations.find((station) => station.role === fixedAssignment.role);
-            if (!targetStation) return;
-
-            cells[targetStation.id].push(employeeId);
-            assigned.add(employeeId);
-        });
-
-        const stationFillOrder = [...primaryStations, ...(gymStation ? [gymStation] : [])];
-        const randomIds = shuffleForPeriod(
-            teamIds.filter((employeeId) => !assigned.has(employeeId)),
-            periodIndex,
+        const isOnLeave = period
+            ? (employeeId: string): boolean => Boolean(getEmployeeLeaveEntry(employeeId, period))
+            : undefined;
+        return assignTeamToStationsFair({
+            teamIds,
+            stationIds,
+            periodKey,
+            fixedAssignments,
             shift,
-        );
-
-        randomIds.forEach((employeeId) => {
-            const stationWithNoPeople = stationFillOrder.find((station) => cells[station.id].length === 0);
-            const stationId = stationWithNoPeople?.id || gymStation?.id || stationFillOrder[stationFillOrder.length - 1]?.id;
-            if (!stationId) return;
-            cells[stationId].push(employeeId);
+            reservedStationIds,
+            isOnLeave,
+            fairnessState,
         });
-
-        return cells;
     };
 
     const getMorningStationForRole = (role: StationRole): RotationStation | null => {
@@ -359,8 +616,10 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
     ): Promise<{ period: RotationPeriod; morningTeam: TeamId | null } | null> => {
         try {
             const entries = await getPublishedEntriesForYear(year);
-            const latestEntry = entries
-                .sort((a, b) => new Date(b.periodStart).getTime() - new Date(a.periodStart).getTime())[0];
+            const sortedEntries = [...entries].sort(
+                (a, b) => new Date(b.periodStart).getTime() - new Date(a.periodStart).getTime(),
+            );
+            const latestEntry = sortedEntries[0];
             if (!latestEntry) return null;
 
             const period = getPublishedPeriodForStart(year, latestEntry.periodStart);
@@ -399,7 +658,7 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
                         afternoonTeam: getOtherTeam(morningTeam),
                         cells,
                         substitutes: Object.keys(substitutes).length > 0 ? substitutes : undefined,
-                        readOnly: isPastPeriod(period),
+                        readOnly: isPastPeriod(period) || sourceYear !== year,
                         source: 'published' as const,
                         sourceYear,
                     };
@@ -432,11 +691,12 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
         });
     };
 
-    const buildPlanRow = (
+    const buildPlanRowForMorningTeam = (
         period: RotationPeriod,
-        index: number,
-        firstMorningTeam: TeamId,
+        morningTeam: TeamId,
+        periodKey: string,
         fixedAssignments: Record<string, FixedAssignment>,
+        fairnessState?: RotationFairnessState,
     ): RotationPlanRow => {
         const firstTeamIds = getTeamIds('first');
         const secondTeamIds = getTeamIds('second');
@@ -444,15 +704,18 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
         const reservedMorningStationIds = getReservedMorningStationIds(fixedAssignments);
         const morningStationIds = STATIONS.filter((station) => station.shift === 'morning').map((station) => station.id);
         const afternoonStationIds = STATIONS.filter((station) => station.shift === 'afternoon').map((station) => station.id);
-        const morningTeam = index % 2 === 0 ? firstMorningTeam : getOtherTeam(firstMorningTeam);
         const afternoonTeam = getOtherTeam(morningTeam);
         const morningIds = (morningTeam === 'first' ? firstTeamIds : secondTeamIds).filter((id) => !alwaysMorningIds.has(id));
         const afternoonIds = (afternoonTeam === 'first' ? firstTeamIds : secondTeamIds).filter((id) => !alwaysMorningIds.has(id));
         const cells = {
-            ...assignTeamToStations(morningIds, morningStationIds, index, fixedAssignments, 'morning', reservedMorningStationIds),
-            ...assignTeamToStations(afternoonIds, afternoonStationIds, index, fixedAssignments, 'afternoon'),
+            ...assignTeamToStations(morningIds, morningStationIds, periodKey, fixedAssignments, 'morning', reservedMorningStationIds, period, fairnessState),
+            ...assignTeamToStations(afternoonIds, afternoonStationIds, periodKey, fixedAssignments, 'afternoon', new Set(), period, fairnessState),
         };
         applyAlwaysMorningAssignments(cells, fixedAssignments);
+
+        if (fairnessState) {
+            recordRowInFairnessState(fairnessState, cells);
+        }
 
         return {
             period,
@@ -463,46 +726,125 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
         };
     };
 
+    const buildFairnessStateFromRows = (rows: RotationPlanRow[]): RotationFairnessState => {
+        const state = createFairnessState();
+        [...rows]
+            .sort((a, b) => new Date(a.period.start).getTime() - new Date(b.period.start).getTime())
+            .forEach((row) => recordRowInFairnessState(state, row.cells));
+        return state;
+    };
+
     const buildPlanRowForPeriod = (period: RotationPeriod): RotationPlanRow => {
         const sortedRows = [...(draft?.rows || [])].sort((a, b) => new Date(a.period.start).getTime() - new Date(b.period.start).getTime());
-        const previousRow = [...sortedRows]
-            .reverse()
-            .find((row) => new Date(row.period.start) < new Date(period.start));
+        const precedingRows = sortedRows.filter((row) => new Date(row.period.start) < new Date(period.start));
+        const previousRow = precedingRows[precedingRows.length - 1];
         const nextRow = sortedRows.find((row) => new Date(row.period.start) > new Date(period.start));
-        const morningTeam = previousRow
-            ? getOtherTeam(previousRow.morningTeam)
-            : nextRow
-                ? getOtherTeam(nextRow.morningTeam)
-                : draft?.firstMorningTeam || getSelectedFirstMorningTeam();
-        const row = buildPlanRow(period, 0, morningTeam, loadFixedAssignments());
+        let morningTeam: TeamId = draft?.firstMorningTeam || getSelectedFirstMorningTeam();
+        if (previousRow) {
+            morningTeam = getOtherTeam(previousRow.morningTeam);
+        } else if (nextRow) {
+            morningTeam = getOtherTeam(nextRow.morningTeam);
+        }
+        const fairnessState = buildFairnessStateFromRows(precedingRows);
+        const row = buildPlanRowForMorningTeam(period, morningTeam, period.start, loadFixedAssignments(), fairnessState);
         row.sourceYear = getSelectedYear();
         return row;
     };
 
-    const buildDraft = async (year: number, horizon: Horizon, selectedFirstMorningTeam: TeamId): Promise<RotationDraft> => {
-        let periods = getPeriodsForHorizon(year, horizon);
-        const fixedAssignments = loadFixedAssignments();
-        const latestPublishedPeriod = await getLatestPublishedPeriodInfo(year);
-        let firstMorningTeam = selectedFirstMorningTeam;
-
-        if (latestPublishedPeriod) {
-            periods = periods.filter((period) => new Date(period.start) > new Date(latestPublishedPeriod.period.start));
-            if (latestPublishedPeriod.morningTeam) {
-                firstMorningTeam = getOtherTeam(latestPublishedPeriod.morningTeam);
-            }
-        } else {
-            const previousYearFirstMorningTeam = await inferFirstMorningTeamFromPreviousYear(year);
-            if (previousYearFirstMorningTeam) {
-                firstMorningTeam = previousYearFirstMorningTeam;
-            }
+    const resolveYearAnchor = async (
+        year: number,
+        allYearPeriods: RotationPeriod[],
+        publishedRows: RotationPlanRow[],
+        selectedFirstMorningTeam: TeamId,
+    ): Promise<{ anchorIndex: number; anchorMorningTeam: TeamId }> => {
+        const periodIndexByStart = new Map(allYearPeriods.map((period, index) => [period.start, index]));
+        const inYearPublished = publishedRows.filter((row) => periodIndexByStart.has(row.period.start));
+        if (inYearPublished.length > 0) {
+            const firstPublished = inYearPublished[0];
+            return {
+                anchorIndex: periodIndexByStart.get(firstPublished.period.start) ?? 0,
+                anchorMorningTeam: firstPublished.morningTeam,
+            };
         }
 
-        const rows = periods.map((period, index) => ({
-            ...buildPlanRow(period, index, firstMorningTeam, fixedAssignments),
-            sourceYear: year,
-        }));
+        const previousYearFirstMorningTeam = await inferFirstMorningTeamFromPreviousYear(year);
+        return {
+            anchorIndex: 0,
+            anchorMorningTeam: previousYearFirstMorningTeam || selectedFirstMorningTeam,
+        };
+    };
 
-        return { year, horizon, firstMorningTeam, fixedAssignments, rows };
+    const buildDraft = async (
+        year: number,
+        horizon: Horizon,
+        selectedFirstMorningTeam: TeamId,
+        mode: GenerateMode = 'missing',
+    ): Promise<{ draft: RotationDraft; generatedCount: number }> => {
+        const allYearPeriods = generateTwoWeekPeriods(year);
+        const periodIndexByStart = new Map(allYearPeriods.map((period, index) => [period.start, index]));
+        const horizonPeriods = getPeriodsForHorizon(year, horizon);
+        const fixedAssignments = loadFixedAssignments();
+        const publishedRows = await loadPublishedPreviewRows(year);
+        const publishedByStart = new Map(publishedRows.map((row) => [row.period.start, row]));
+        const todayUtc = getTodayUtc();
+
+        const { preservedRows, periodsToGenerate } = computeTargetPeriodsForGeneration({
+            horizonPeriods,
+            publishedByStart,
+            mode,
+            todayUtc,
+            targetYear: year,
+        });
+
+        const { anchorIndex, anchorMorningTeam } = await resolveYearAnchor(
+            year,
+            allYearPeriods,
+            mode === 'missing' ? publishedRows : preservedRows,
+            selectedFirstMorningTeam,
+        );
+        const firstMorningTeam = resolveMorningTeamForPeriodIndex(0, anchorIndex, anchorMorningTeam);
+
+        const preservedByStart = new Map(preservedRows.map((row) => [row.period.start, row]));
+        const toGenerateStarts = new Set(periodsToGenerate.map((period) => period.start));
+        const fairnessState = createFairnessState();
+        const timelineStarts = new Set<string>([
+            ...preservedRows.map((row) => row.period.start),
+            ...periodsToGenerate.map((period) => period.start),
+        ]);
+        const sortedStarts = Array.from(timelineStarts).sort((a, b) => a.localeCompare(b));
+        const periodByStart = new Map(periodsToGenerate.map((period) => [period.start, period]));
+        const rows: RotationPlanRow[] = [];
+        let generatedCount = 0;
+
+        sortedStarts.forEach((periodStart) => {
+            const preserved = preservedByStart.get(periodStart);
+            if (preserved) {
+                rows.push(preserved);
+                recordRowInFairnessState(fairnessState, preserved.cells);
+                return;
+            }
+            if (!toGenerateStarts.has(periodStart)) return;
+            const period = periodByStart.get(periodStart);
+            if (!period) return;
+
+            const periodIndex = periodIndexByStart.get(period.start) ?? rows.length;
+            const morningTeam = resolveMorningTeamForPeriodIndex(periodIndex, anchorIndex, anchorMorningTeam);
+            const generatedRow = buildPlanRowForMorningTeam(
+                period,
+                morningTeam,
+                period.start,
+                fixedAssignments,
+                fairnessState,
+            );
+            generatedRow.sourceYear = year;
+            rows.push(generatedRow);
+            generatedCount++;
+        });
+
+        return {
+            draft: { year, horizon, firstMorningTeam, fixedAssignments, rows },
+            generatedCount,
+        };
     };
 
     const getNextPeriod = (period: RotationPeriod): RotationPeriod => {
@@ -541,6 +883,10 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
         return ((document.getElementById('rotationFirstMorningSelect') as HTMLSelectElement | null)?.value || 'first') as TeamId;
     };
 
+    const getSelectedGenerateMode = (): GenerateMode => {
+        return ((document.getElementById('rotationGenerateModeSelect') as HTMLSelectElement | null)?.value || 'missing') as GenerateMode;
+    };
+
     const setSelectedFirstMorningTeam = (team: TeamId): void => {
         const select = document.getElementById('rotationFirstMorningSelect') as HTMLSelectElement | null;
         if (select) select.value = team;
@@ -560,7 +906,8 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
         const selectedYear = getSelectedYear();
         const lastYearPeriod = getLastPeriodForYear(selectedYear);
         if (!lastYearPeriod) return false;
-        const latestRow = [...rows].sort((a, b) => new Date(b.period.start).getTime() - new Date(a.period.start).getTime())[0];
+        const sortedRows = [...rows].sort((a, b) => new Date(b.period.start).getTime() - new Date(a.period.start).getTime());
+        const latestRow = sortedRows[0];
         return new Date(latestRow.period.start).getTime() < new Date(lastYearPeriod.start).getTime();
     };
 
@@ -583,36 +930,35 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
             const firstMorningTeam = inferredFirstMorningTeam || getSelectedFirstMorningTeam();
             const fixedAssignments = loadFixedAssignments();
             setSelectedFirstMorningTeam(firstMorningTeam);
+            const firstRow = buildPlanRowForMorningTeam(firstPeriod, firstMorningTeam, firstPeriod.start, fixedAssignments);
+            firstRow.sourceYear = year;
             draft = {
                 year,
                 horizon: getSelectedHorizon(),
                 firstMorningTeam,
                 fixedAssignments,
-                rows: [{
-                    ...buildPlanRow(firstPeriod, 0, firstMorningTeam, fixedAssignments),
-                    sourceYear: year,
-                }],
+                rows: [firstRow],
             };
             saveDraft();
             syncControlsFromDraft();
             renderPlan();
-            const sourceText = latestPublishedPeriod?.morningTeam
-                ? ' po istniejącym harmonogramie.'
-                : inferredFirstMorningTeam
-                    ? ' Zmianę początkową ustalono z poprzedniego roku.'
-                    : '';
+            let sourceText = '';
+            if (latestPublishedPeriod?.morningTeam) {
+                sourceText = ' po istniejącym harmonogramie.';
+            } else if (inferredFirstMorningTeam) {
+                sourceText = ' Zmianę początkową ustalono z poprzedniego roku.';
+            }
             window.showToast?.(`Dodano pierwszy okres ${formatPeriod(firstPeriod)}.${sourceText}`, 3000);
             return;
         }
 
         const lastRow = draft.rows[draft.rows.length - 1];
         const period = getNextPeriod(lastRow.period);
-        const rowIndex = draft.rows.length;
         const fixedAssignments = loadFixedAssignments();
-        const nextRow = {
-            ...buildPlanRow(period, rowIndex, draft.firstMorningTeam, fixedAssignments),
-            sourceYear: draft.year,
-        };
+        const fairnessState = buildFairnessStateFromRows(draft.rows);
+        const nextMorningTeam = getOtherTeam(lastRow.morningTeam);
+        const nextRow = buildPlanRowForMorningTeam(period, nextMorningTeam, period.start, fixedAssignments, fairnessState);
+        nextRow.sourceYear = draft.year;
 
         draft.fixedAssignments = fixedAssignments;
         draft.rows.push(nextRow);
@@ -733,11 +1079,12 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
         const secondCount = getTeamIds('second').length;
         const visibleRows = draft?.rows.length ? draft.rows : publishedPreviewRows;
         const warningsCount = visibleRows.reduce((sum, row) => sum + getLeaveWarnings(row).length, 0);
-        const rowsLabel = draft?.rows.some((row) => row.source === 'published')
-            ? 'opublikowanych okresów'
-            : draft?.rows.length
-                ? 'okresów w szkicu'
-                : 'okresów w podglądzie';
+        let rowsLabel = 'okresów w podglądzie';
+        if (draft?.rows.some((row) => row.source === 'published')) {
+            rowsLabel = 'opublikowanych okresów';
+        } else if (draft?.rows.length) {
+            rowsLabel = 'okresów w szkicu';
+        }
 
         container.innerHTML = `
             <div class="rotation-summary-card"><strong>${visibleRows.length}</strong><span>${rowsLabel}</span></div>
@@ -751,7 +1098,12 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
         return new Set(Object.values(row.cells).flat());
     };
 
-    const renderSubstituteSelect = (row: RotationPlanRow, employeeId: string, rowIndex: number): string => {
+    const renderSubstituteSelect = (
+        row: RotationPlanRow,
+        employeeId: string,
+        rowIndex: number,
+        stationId: number,
+    ): string => {
         const assignedIds = getAssignedEmployeeIds(row);
         const selectedSubstitute = row.substitutes?.[employeeId] || '';
         const options = getVisibleEmployeeIds()
@@ -768,10 +1120,15 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
             .join('');
 
         return `
-            <select class="rotation-substitute-select" data-row-index="${rowIndex}" data-employee-id="${employeeId}" title="Wybierz zastępstwo">
-                <option value="">Zastępstwo...</option>
-                ${options}
-            </select>
+            <div class="rotation-substitute-controls">
+                <select class="rotation-substitute-select" data-row-index="${rowIndex}" data-employee-id="${employeeId}" title="Wybierz zastępstwo">
+                    <option value="">Zastępstwo...</option>
+                    ${options}
+                </select>
+                <button class="rotation-suggest-sub-btn" data-action="suggest-substitute" data-row-index="${rowIndex}" data-employee-id="${employeeId}" data-station-id="${stationId}" type="button" title="Zaproponuj zastępstwo z sali (SALA)">
+                    <i class="fas fa-wand-magic-sparkles"></i>
+                </button>
+            </div>
         `;
     };
 
@@ -796,7 +1153,9 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
                 : '';
             const station = STATIONS.find((item) => item.id === stationId);
             const needsSubstitute = Boolean(leave && station?.role !== 'gym');
-            const substituteSelect = !readOnly && needsSubstitute ? renderSubstituteSelect(row, employeeId, rowIndex) : '';
+            const substituteSelect = !readOnly && needsSubstitute
+                ? renderSubstituteSelect(row, employeeId, rowIndex, stationId)
+                : '';
             const draggable = readOnly ? 'false' : 'true';
             const readOnlyClass = readOnly ? ' is-readonly' : '';
 
@@ -958,7 +1317,15 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
 
             const { row, rowIndex } = rowEntry;
             const warnings = getLeaveWarnings(row);
-            const readOnly = isRowReadOnly(row);
+            const activeYear = getActiveTargetYear();
+            const crossYear = isCrossYearRow(row, activeYear);
+            const readOnly = isRowReadOnly(row, activeYear);
+            let lockBadgeHtml = '';
+            if (crossYear) {
+                lockBadgeHtml = `<span class="rotation-team-badge is-cross-year"><i class="fas fa-lock"></i> z roku ${row.sourceYear}</span>`;
+            } else if (readOnly) {
+                lockBadgeHtml = '<span class="rotation-team-badge"><i class="fas fa-lock"></i> zakończony</span>';
+            }
             const stationHtml = STATIONS.map((station) => `
                 <div class="rotation-station${readOnly ? ' is-readonly' : ''}" ${readOnly ? '' : `data-row-index="${rowIndex}" data-station-id="${station.id}"`}>
                     <div class="rotation-station-title">${station.label}</div>
@@ -977,12 +1344,16 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
                         <div class="rotation-period-teams">
                             <span class="rotation-team-badge morning"><i class="fas fa-sun"></i> Rano: ${row.morningTeam === 'first' ? 'zespół ranny' : 'zespół popołudniowy'}</span>
                             <span class="rotation-team-badge afternoon"><i class="fas fa-moon"></i> Popoł.: ${row.afternoonTeam === 'first' ? 'zespół ranny' : 'zespół popołudniowy'}</span>
-                            ${readOnly ? '<span class="rotation-team-badge"><i class="fas fa-lock"></i> zakończony</span>' : ''}
+                            ${lockBadgeHtml}
                             ${!readOnly && row.source === 'published' ? '<span class="rotation-team-badge"><i class="fas fa-pen-to-square"></i> opublikowany</span>' : ''}
                             ${row.overridden ? '<span class="rotation-team-badge"><i class="fas fa-pen"></i> wyjątek</span>' : ''}
                         </div>
                         ${readOnly ? '' : `
                             <div class="rotation-period-actions">
+                                <button class="rotation-period-btn" data-action="regenerate-period" data-row-index="${rowIndex}" type="button" title="Przelicz stanowiska w tym okresie z uwzględnieniem urlopów">
+                                    <i class="fas fa-arrows-rotate"></i>
+                                    Przelicz okres
+                                </button>
                                 <button class="rotation-period-btn" data-action="swap" data-row-index="${rowIndex}" type="button">
                                     <i class="fas fa-right-left"></i>
                                     Zamień zespoły
@@ -1054,27 +1425,78 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
         if (isRowReadOnly(row)) return;
         const newMorningTeam = row.afternoonTeam;
         const newAfternoonTeam = row.morningTeam;
-        const morningStationIds = STATIONS.filter((station) => station.shift === 'morning').map((station) => station.id);
-        const afternoonStationIds = STATIONS.filter((station) => station.shift === 'afternoon').map((station) => station.id);
-        const fixedAssignments = loadFixedAssignments();
-        const alwaysMorningIds = getAlwaysMorningEmployeeIds(fixedAssignments);
-        const reservedMorningStationIds = getReservedMorningStationIds(fixedAssignments);
-        const morningIds = getTeamIds(newMorningTeam).filter((id) => !alwaysMorningIds.has(id));
-        const afternoonIds = getTeamIds(newAfternoonTeam).filter((id) => !alwaysMorningIds.has(id));
-        const cells = {
-            ...assignTeamToStations(morningIds, morningStationIds, rowIndex, fixedAssignments, 'morning', reservedMorningStationIds),
-            ...assignTeamToStations(afternoonIds, afternoonStationIds, rowIndex, fixedAssignments, 'afternoon'),
-        };
-        applyAlwaysMorningAssignments(cells, fixedAssignments);
+        const precedingRows = draft.rows.filter((item) => new Date(item.period.start) < new Date(row.period.start));
+        const fairnessState = buildFairnessStateFromRows(precedingRows);
+        const rebuilt = buildPlanRowForMorningTeam(
+            row.period,
+            newMorningTeam,
+            `${row.period.start}:swap`,
+            loadFixedAssignments(),
+            fairnessState,
+        );
 
         row.morningTeam = newMorningTeam;
         row.afternoonTeam = newAfternoonTeam;
-        row.cells = cells;
+        row.cells = rebuilt.cells;
         row.overridden = true;
 
         saveDraft();
         renderPlan();
         window.showToast?.('Zamieniono zespoły w wybranym okresie.', 2000);
+    };
+
+    const regeneratePeriod = (rowIndex: number): void => {
+        if (!draft?.rows[rowIndex]) return;
+
+        const row = draft.rows[rowIndex];
+        if (isRowReadOnly(row)) return;
+        const precedingRows = draft.rows.filter((item) => new Date(item.period.start) < new Date(row.period.start));
+        const fairnessState = buildFairnessStateFromRows(precedingRows);
+        const nextNonce = (periodRegenNonce.get(row.period.start) || 0) + 1;
+        periodRegenNonce.set(row.period.start, nextNonce);
+        const rebuilt = buildPlanRowForMorningTeam(
+            row.period,
+            row.morningTeam,
+            `${row.period.start}:regen:${nextNonce}`,
+            loadFixedAssignments(),
+            fairnessState,
+        );
+
+        row.cells = rebuilt.cells;
+        row.substitutes = undefined;
+        row.overridden = false;
+
+        saveDraft();
+        renderPlan();
+        window.showToast?.(`Przeliczono obsadę okresu ${formatPeriod(row.period)}.`, 2000);
+    };
+
+    const suggestSubstituteForChip = (rowIndex: number, employeeId: string, stationId: number): void => {
+        if (!draft?.rows[rowIndex]) return;
+
+        const row = draft.rows[rowIndex];
+        if (isRowReadOnly(row)) return;
+
+        const suggestedId = suggestSubstituteEmployee({
+            row,
+            absentEmployeeId: employeeId,
+            stationId,
+            allVisibleIds: getVisibleEmployeeIds(),
+            isOnLeave: (candidateId) => Boolean(getEmployeeLeaveEntry(candidateId, row.period)),
+        });
+
+        if (!suggestedId) {
+            window.showToast?.('Brak dostępnych pracowników na zastępstwo w tym okresie.', 2500);
+            return;
+        }
+
+        row.substitutes ??= {};
+        row.substitutes[employeeId] = suggestedId;
+        row.overridden = true;
+        saveDraft();
+        renderPlan();
+        const name = EmployeeManager.getFullNameById(suggestedId) || suggestedId;
+        window.showToast?.(`Zaproponowano zastępstwo: ${name}.`, 2200);
     };
 
     const moveEmployeeToStation = (rowIndex: number, employeeId: string, targetStationId: number): void => {
@@ -1086,7 +1508,7 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
             row.cells[station.id] = (row.cells[station.id] || []).filter((id) => id !== employeeId);
         });
 
-        if (!row.cells[targetStationId]) row.cells[targetStationId] = [];
+        row.cells[targetStationId] ??= [];
         row.cells[targetStationId].push(employeeId);
         row.overridden = true;
 
@@ -1099,7 +1521,7 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
 
         const row = draft.rows[rowIndex];
         if (isRowReadOnly(row)) return;
-        if (!row.substitutes) row.substitutes = {};
+        row.substitutes ??= {};
 
         if (substituteId) {
             row.substitutes[employeeId] = substituteId;
@@ -1122,7 +1544,7 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
         }
         if (!confirm(`Usunąć okres ${formatPeriod(row.period)} ze szkicu?`)) return;
 
-        if (!draft.deletedPeriods) draft.deletedPeriods = {};
+        draft.deletedPeriods ??= {};
         draft.deletedPeriods[row.period.start] = row.sourceYear || draft.year;
         draft.rows.splice(rowIndex, 1);
         saveDraft();
@@ -1209,49 +1631,30 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
         try {
             window.setSaveStatus?.('saving');
             const activeDraft = draft;
-            const publishedRowsCount = activeDraft.rows.length;
-            const targetYears = new Set<number>([
-                ...activeDraft.rows.map((row) => row.sourceYear || activeDraft.year),
-                ...Object.values(activeDraft.deletedPeriods || {}),
-            ]);
+            const targetYear = activeDraft.year;
+            const publishableRows = activeDraft.rows.filter((row) => !isCrossYearRow(row, targetYear));
+            const publishedRowsCount = publishableRows.length;
+            const docRef = db.collection(AppConfig.firestore.collections.schedules).doc(`changesSchedule_${targetYear}`);
 
-            for (const targetYear of targetYears) {
-                const docRef = db.collection(AppConfig.firestore.collections.schedules).doc(`changesSchedule_${targetYear}`);
-                await db.runTransaction(async (transaction) => {
-                    const docSnap = await transaction.get(docRef);
-                    const currentState = docSnap.exists ? (docSnap.data() as PublishedChangesState | undefined) : undefined;
-                    const changesCells: Record<string, Record<number, ChangesCellState>> = {
-                        ...(currentState?.changesCells || {}),
-                    };
+            await db.runTransaction(async (transaction) => {
+                const docSnap = await transaction.get(docRef);
+                const currentState = docSnap.exists ? (docSnap.data() as PublishedChangesState | undefined) : undefined;
+                const changesCells: Record<string, Record<number, ChangesCellState>> = {
+                    ...currentState?.changesCells,
+                };
 
-                    Object.entries(activeDraft.deletedPeriods || {}).forEach(([periodStart, sourceYear]) => {
-                        if (sourceYear === targetYear) {
-                            delete changesCells[periodStart];
-                        }
-                    });
-
-                    activeDraft.rows
-                        .filter((row) => (row.sourceYear || activeDraft.year) === targetYear)
-                        .forEach((row) => {
-                            const periodCells: Record<number, ChangesCellState> = {};
-
-                            STATIONS.forEach((station) => {
-                                const assignedEmployees = [...(row.cells[station.id] || [])];
-                                const substitutes = Object.fromEntries(
-                                    Object.entries(row.substitutes || {}).filter(([employeeId]) => assignedEmployees.includes(employeeId)),
-                                );
-
-                                periodCells[station.id] = Object.keys(substitutes).length > 0
-                                    ? { assignedEmployees, substitutes }
-                                    : { assignedEmployees };
-                            });
-
-                            changesCells[row.period.start] = periodCells;
-                        });
-
-                    transaction.set(docRef, { changesCells }, { merge: true });
+                Object.entries(activeDraft.deletedPeriods || {}).forEach(([periodStart, sourceYear]) => {
+                    if (sourceYear === targetYear) {
+                        delete changesCells[periodStart];
+                    }
                 });
-            }
+
+                publishableRows.forEach((row) => {
+                    changesCells[row.period.start] = buildPublishedPeriodCells(row);
+                });
+
+                transaction.set(docRef, { changesCells }, { merge: true });
+            });
 
             const publishedYear = draft.year;
             localStorage.removeItem(STORAGE_KEY);
@@ -1318,34 +1721,37 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
     const bindEvents = (): void => {
         document.getElementById('rotationYearSelect')?.addEventListener('change', handlePlanningScopeChange);
         document.getElementById('rotationHorizonSelect')?.addEventListener('change', () => {
-            if (!draft || draft.year !== getSelectedYear()) return;
+            if (draft?.year !== getSelectedYear()) return;
             draft.horizon = getSelectedHorizon();
             saveDraft();
             renderPlan();
         });
         document.getElementById('rotationFirstMorningSelect')?.addEventListener('change', () => {
-            if (!draft || draft.rows.length === 0 || draft.year !== getSelectedYear()) return;
+            if (!draft?.rows.length || draft.year !== getSelectedYear()) return;
             window.showToast?.('Zmiana początku rotacji wpłynie na nowy szkic po wygenerowaniu planu.', 2600);
         });
 
         document.getElementById('generateRotationPlanBtn')?.addEventListener('click', () => {
             void (async (): Promise<void> => {
-            const year = getSelectedYear();
-            const horizon = getSelectedHorizon();
-            const firstMorningTeam = getSelectedFirstMorningTeam();
+                const year = getSelectedYear();
+                const horizon = getSelectedHorizon();
+                const firstMorningTeam = getSelectedFirstMorningTeam();
+                const mode = getSelectedGenerateMode();
 
-            draft = await buildDraft(year, horizon, firstMorningTeam);
-            saveDraft();
-            syncControlsFromDraft();
-            publishedPreviewRows = draft.rows.length > 0 ? [] : await loadPublishedPreviewRows(year);
-            hydratePublishedRowsAsDraft();
-            renderPlan();
-            window.showToast?.(
-                draft.rows.length > 0
-                    ? 'Wygenerowano szkic rotacji dla niezaplanowanej części roku.'
-                    : 'Brak okresów do wygenerowania. Rok może być już zaplanowany do końca.',
-                3000,
-            );
+                const result = await buildDraft(year, horizon, firstMorningTeam, mode);
+                draft = result.draft;
+                saveDraft();
+                syncControlsFromDraft();
+                publishedPreviewRows = draft.rows.length > 0 ? [] : await loadPublishedPreviewRows(year);
+                hydratePublishedRowsAsDraft();
+                renderPlan();
+                let message = 'Brak brakujących przyszłych okresów do wygenerowania.';
+                if (result.generatedCount > 0) {
+                    message = mode === 'regenerate'
+                        ? `Przeliczono od nowa ${result.generatedCount} przyszłych okresów.`
+                        : `Wygenerowano ${result.generatedCount} brakujących okresów.`;
+                }
+                window.showToast?.(message, 3000);
             })();
         });
 
@@ -1414,6 +1820,18 @@ export const ChangesRotation: ChangesRotationAPI = (() => {
                 return;
             }
             const rowIndex = Number(button.dataset.rowIndex);
+            if (button.dataset.action === 'regenerate-period') {
+                regeneratePeriod(rowIndex);
+                return;
+            }
+            if (button.dataset.action === 'suggest-substitute') {
+                suggestSubstituteForChip(
+                    rowIndex,
+                    button.dataset.employeeId || '',
+                    Number(button.dataset.stationId),
+                );
+                return;
+            }
             if (button.dataset.action === 'swap') {
                 swapTeamsForRow(rowIndex);
                 return;
