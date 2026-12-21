@@ -14,6 +14,7 @@
         "scripts/employee-manager.ts",
         "scripts/firebase-config.js",
         "scripts/leaves-gantt.ts",
+        "scripts/leaves-summary.ts",
         "scripts/navigation-access.ts",
         "scripts/pdf-service.ts",
         "scripts/rotation-periods.ts",
