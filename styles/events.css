@@ -1,0 +1,197 @@
+/* styles/events.css
+ * Izolowane akcenty sezonowe ładowane dynamicznie wyłącznie w okresie świątecznym
+ * (Boże Narodzenie, Nowy Rok, Wielkanoc).
+ * Aktywacja przez atrybut `data-event` na elemencie `<body>`.
+ */
+
+/* --- Wspólna baza warstwy dekoracyjnej nagłówka --- */
+body[data-event] .app-header {
+    isolation: isolate;
+}
+
+body[data-event] .app-header > * {
+    position: relative;
+    z-index: 1;
+}
+
+body[data-event] .app-header::before,
+body[data-event] .app-header::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    overflow: hidden;
+}
+
+body[data-event] .banner-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+body[data-event] .banner-title::after {
+    content: '';
+    display: inline-block;
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: contain;
+    pointer-events: none;
+}
+
+/* ==========================================================================
+   BOŻE NARODZENIE (1–26 grudnia)
+   ========================================================================== */
+body[data-event='christmas'] .app-header {
+    background: linear-gradient(90deg, #0b4f4a 0%, #0f766e 48%, #115e59 100%);
+    border-bottom-color: #d97706;
+}
+
+/* Subtelna górna girlanda ze świątecznymi światełkami */
+body[data-event='christmas'] .app-header::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='22' viewBox='0 0 180 22'%3E%3Cpath d='M0 2 Q45 14 90 4 T180 2' fill='none' stroke='%23ffffff' stroke-opacity='0.28' stroke-width='1.2'/%3E%3Ccircle cx='28' cy='9' r='2.6' fill='%23fde047' fill-opacity='0.9'/%3E%3Ccircle cx='66' cy='9' r='2.4' fill='%23f87171' fill-opacity='0.9'/%3E%3Ccircle cx='106' cy='5' r='2.5' fill='%236ee7b7' fill-opacity='0.9'/%3E%3Ccircle cx='148' cy='8' r='2.6' fill='%23fbbf24' fill-opacity='0.9'/%3E%3C/svg%3E");
+    background-repeat: repeat-x;
+    background-position: 0 0;
+    background-size: 180px 22px;
+    animation: event-twinkle 4.5s ease-in-out infinite;
+}
+
+/* Delikatnie opadające płatki śniegu w tle paska */
+body[data-event='christmas'] .app-header::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='64' viewBox='0 0 220 64'%3E%3Cg fill='%23ffffff' fill-opacity='0.34'%3E%3Ccircle cx='18' cy='14' r='1.6'/%3E%3Ccircle cx='54' cy='46' r='2.1'/%3E%3Ccircle cx='96' cy='22' r='1.4'/%3E%3Ccircle cx='138' cy='50' r='1.9'/%3E%3Ccircle cx='178' cy='18' r='1.5'/%3E%3Ccircle cx='206' cy='42' r='1.8'/%3E%3C/g%3E%3Cg stroke='%23ffffff' stroke-opacity='0.28' stroke-width='1' stroke-linecap='round'%3E%3Cpath d='M74 28v8M70 32h8M71.2 29.2l5.6 5.6M76.8 29.2l-5.6 5.6'/%3E%3Cpath d='M162 34v8M158 38h8M159.2 35.2l5.6 5.6M164.8 35.2l-5.6 5.6'/%3E%3C/g%3E%3C/svg%3E");
+    background-repeat: repeat;
+    background-size: 220px 64px;
+    animation: event-snow-drift 18s linear infinite;
+}
+
+/* Złoto-śnieżna choinka obok tytułu */
+body[data-event='christmas'] .banner-title::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l1.2 2.4 2.6.4-1.9 1.8.4 2.6L12 8l-2.3 1.2.4-2.6-1.9-1.8 2.6-.4z' fill='%23fde047'/%3E%3Cpath d='M12 7l5 6h-2.2l3.4 5H5.8l3.4-5H7z' fill='%2386efac'/%3E%3Crect x='10.6' y='18' width='2.8' height='3.5' rx='0.6' fill='%23d97706'/%3E%3C/svg%3E");
+    filter: drop-shadow(0 0 4px rgba(253, 224, 71, 0.45));
+}
+
+/* ==========================================================================
+   NOWY ROK (27 grudnia – 2 stycznia)
+   ========================================================================== */
+body[data-event='newyear'] .app-header {
+    background: linear-gradient(90deg, #0f172a 0%, #115e59 52%, #1e293b 100%);
+    border-bottom-color: #eab308;
+}
+
+/* Złote gwiazdki i konfetti */
+body[data-event='newyear'] .app-header::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='64' viewBox='0 0 200 64'%3E%3Cpath d='M24 14l1.5 4.5L30 20l-4.5 1.5L24 26l-1.5-4.5L18 20l4.5-1.5z' fill='%23fde047' fill-opacity='0.65'/%3E%3Cpath d='M118 32l1.2 3.3 3.3 1.2-3.3 1.2-1.2 3.3-1.2-3.3-3.3-1.2 3.3-1.2z' fill='%23fef08a' fill-opacity='0.55'/%3E%3Cpath d='M174 10l1.1 3 3 1.1-3 1.1-1.1 3-1.1-3-3-1.1 3-1.1z' fill='%2338bdf8' fill-opacity='0.55'/%3E%3Crect x='68' y='16' width='5' height='2.2' rx='1' transform='rotate(28 68 16)' fill='%23facc15' fill-opacity='0.55'/%3E%3Crect x='146' y='44' width='5' height='2.2' rx='1' transform='rotate(-22 146 44)' fill='%23f472b6' fill-opacity='0.5'/%3E%3C/svg%3E");
+    background-repeat: repeat-x;
+    background-size: 200px 64px;
+    animation: event-twinkle 3.8s ease-in-out infinite;
+}
+
+/* Subtelne unoszące się bąbelki szampana */
+body[data-event='newyear'] .app-header::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='64' viewBox='0 0 180 64'%3E%3Cg fill='none' stroke='%23fef08a' stroke-opacity='0.34' stroke-width='1'%3E%3Ccircle cx='34' cy='48' r='2.5'/%3E%3Ccircle cx='88' cy='26' r='1.8'/%3E%3Ccircle cx='132' cy='52' r='3'/%3E%3Ccircle cx='164' cy='20' r='2'/%3E%3C/g%3E%3C/svg%3E");
+    background-repeat: repeat;
+    background-size: 180px 64px;
+    animation: event-bubbles-rise 14s linear infinite;
+}
+
+/* Złota iskierka obok tytułu */
+body[data-event='newyear'] .banner-title::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l2.1 6.4L20.5 10.5l-6.4 2.1L12 19l-2.1-6.4-6.4-2.1 6.4-2.1z' fill='%23fde047'/%3E%3Ccircle cx='18.5' cy='5.5' r='1.5' fill='%23fef08a'/%3E%3Ccircle cx='5.5' cy='18.5' r='1.2' fill='%2338bdf8'/%3E%3C/svg%3E");
+    filter: drop-shadow(0 0 5px rgba(250, 204, 21, 0.55));
+}
+
+/* ==========================================================================
+   WIELKANOC (7 dni przed – 2 dni po Wielkanocy)
+   ========================================================================== */
+body[data-event='easter'] .app-header {
+    background: linear-gradient(90deg, #0d9488 0%, #0f766e 52%, #15803d 100%);
+    border-bottom-color: #facc15;
+}
+
+/* Wiosenna gałązka z baziami i delikatnymi kwiatkami */
+body[data-event='easter'] .app-header::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='64' viewBox='0 0 220 64'%3E%3Cpath d='M0 58 Q55 46 110 56 T220 52' fill='none' stroke='%23fef08a' stroke-opacity='0.32' stroke-width='1.3'/%3E%3Cellipse cx='38' cy='50' rx='3.2' ry='2' transform='rotate(-25 38 50)' fill='%23f8fafc' fill-opacity='0.48'/%3E%3Cellipse cx='84' cy='52' rx='3.2' ry='2' transform='rotate(18 84 52)' fill='%23fef08a' fill-opacity='0.52'/%3E%3Cellipse cx='146' cy='54' rx='3.2' ry='2' transform='rotate(-20 146 54)' fill='%23f8fafc' fill-opacity='0.48'/%3E%3Ccircle cx='190' cy='50' r='2.6' fill='%23fde047' fill-opacity='0.6'/%3E%3C/svg%3E");
+    background-repeat: repeat-x;
+    background-position: 0 bottom;
+    background-size: 220px 64px;
+}
+
+/* Delikatne wiosenne płatki w tle paska */
+body[data-event='easter'] .app-header::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='210' height='64' viewBox='0 0 210 64'%3E%3Cg fill-opacity='0.26'%3E%3Cellipse cx='26' cy='18' rx='3' ry='1.6' transform='rotate(24 26 18)' fill='%23fef08a'/%3E%3Cellipse cx='92' cy='34' rx='2.8' ry='1.5' transform='rotate(-30 92 34)' fill='%23fbcfe8'/%3E%3Cellipse cx='158' cy='16' rx='3' ry='1.6' transform='rotate(16 158 16)' fill='%23a7f3d0'/%3E%3C/g%3E%3C/svg%3E");
+    background-repeat: repeat;
+    background-size: 210px 64px;
+    animation: event-petals-drift 20s linear infinite;
+}
+
+/* Pastelowa pisanka obok tytułu */
+body[data-event='easter'] .banner-title::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cellipse cx='12' cy='12.5' rx='6.8' ry='8.8' fill='%23fef08a'/%3E%3Cpath d='M5.6 11.5h12.8M6.2 15.2h11.6' stroke='%230d9488' stroke-width='1.5'/%3E%3Cpath d='M7 9l2.5 1.8L12 9l2.5 1.8L17 9' fill='none' stroke='%23f472b6' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    filter: drop-shadow(0 0 3px rgba(254, 240, 138, 0.45));
+}
+
+/* ==========================================================================
+   ANIMACJE (wyłączane przy prefers-reduced-motion)
+   ========================================================================== */
+@keyframes event-twinkle {
+    0%, 100% {
+        opacity: 0.72;
+    }
+    50% {
+        opacity: 1;
+    }
+}
+
+@keyframes event-snow-drift {
+    from {
+        background-position: 0 0;
+    }
+    to {
+        background-position: 44px 64px;
+    }
+}
+
+@keyframes event-bubbles-rise {
+    from {
+        background-position: 0 64px;
+    }
+    to {
+        background-position: 18px 0;
+    }
+}
+
+@keyframes event-petals-drift {
+    from {
+        background-position: 0 0;
+    }
+    to {
+        background-position: 60px 64px;
+    }
+}
+
+/* ==========================================================================
+   DOSTĘPNOŚĆ, ZEN MODE I DRUK
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+    body[data-event] .app-header::before,
+    body[data-event] .app-header::after {
+        animation: none;
+    }
+}
+
+body.mobile-zen-mode[data-event] .app-header::before,
+body.mobile-zen-mode[data-event] .app-header::after,
+body.mobile-zen-mode[data-event] .banner-title::after {
+    display: none;
+}
+
+@media print {
+    body[data-event] .app-header::before,
+    body[data-event] .app-header::after,
+    body[data-event] .banner-title::after {
+        display: none !important;
+    }
+}

@@ -520,10 +520,6 @@ h3,
         padding: 0 12px 12px;
     }
 
-    body.mobile-zen-mode .seasonal-overlay {
-        display: none !important;
-    }
-
     body.mobile-zen-mode #toast-container {
         bottom: 16px;
     }

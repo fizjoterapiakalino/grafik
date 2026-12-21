@@ -22,6 +22,7 @@
         "scripts/schedule-helpers.ts",
         "scripts/schedule-logic.ts",
         "scripts/schedule-modals.ts",
+        "scripts/seasonal-events.ts",
         "scripts/statistics.ts",
         "scripts/statistics-helpers.ts",
         "scripts/test-data-generator.ts",
