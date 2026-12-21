@@ -22,8 +22,6 @@ export interface LeavesSummaryAPI {
     ): void;
 }
 
-const MAX_CARRYOVER_LOOKBACK_YEARS = 5;
-
 const getSortedEmployees = () =>
     Object.entries(EmployeeManager.getAll())
         .filter(([, emp]) => !emp.isHidden && !emp.isScheduleOnly)
@@ -66,68 +64,50 @@ const getRemainingDaysColor = (days: number): string => {
 
 const isVacationLeave = (leave: LeaveEntry): boolean => !leave.type || leave.type === 'vacation';
 
-const countVacationWorkdaysInYear = (leaves: LeaveEntry[], year: number): number => {
+const getEmployeeVacationDaysInYear = (
+    employee: Employee,
+    allLeavesData: Record<string, LeaveEntry[]>,
+    year: number
+): { hasVacationEntries: boolean; workdays: number } => {
+    const employeeKey = employee.displayName || employee.name || '';
+    const leaves = allLeavesData[employeeKey] || [];
     const yearStart = new Date(Date.UTC(year, 0, 1));
     const yearEnd = new Date(Date.UTC(year, 11, 31));
-    let total = 0;
+    let workdays = 0;
+    let hasVacationEntries = false;
 
     for (const leave of leaves) {
         if (!isVacationLeave(leave)) continue;
         const clamped = getClampedLeaveDays(leave, yearStart, yearEnd);
-        if (clamped) {
-            total += clamped.days;
-        }
+        if (!clamped) continue;
+        hasVacationEntries = true;
+        workdays += clamped.days;
     }
 
-    return total;
+    return { hasVacationEntries, workdays };
 };
 
-const hasAnyLeaveInYear = (
-    allLeavesData: Record<string, LeaveEntry[]>,
-    year: number
-): boolean => {
-    const yearStart = new Date(Date.UTC(year, 0, 1));
-    const yearEnd = new Date(Date.UTC(year, 11, 31));
-
-    for (const entries of Object.values(allLeavesData)) {
-        if (!Array.isArray(entries)) continue;
-        for (const leave of entries) {
-            if (!leave?.startDate || !leave?.endDate) continue;
-            const start = toUTCDate(leave.startDate);
-            const end = toUTCDate(leave.endDate);
-            if (start <= yearEnd && end >= yearStart) {
-                return true;
-            }
-        }
-    }
-
-    return false;
-};
-
-const hasPreviousYearBaseline = (
-    employee: Employee,
-    allLeavesData: Record<string, LeaveEntry[]>,
-    prevYear: number
-): boolean => {
-    if (employee.carriedOverLeaveByYear?.[prevYear] !== undefined) {
-        return true;
-    }
-    return hasAnyLeaveInYear(allLeavesData, prevYear);
+const hasAnyPerYearCarriedOver = (employee: Employee): boolean => {
+    return Boolean(
+        employee.carriedOverLeaveByYear &&
+        Object.keys(employee.carriedOverLeaveByYear).length > 0
+    );
 };
 
 /**
  * Wylicza wymiar oraz efektywny urlop zaległy dla pracownika w podanym roku.
  * - Jeśli użytkownik zapisał ręczną korektę w `carriedOverLeaveByYear[year]`, zwraca ją bez zmian.
- * - W przeciwnym razie, jeśli dla poprzedniego roku istnieją dane (urlopy w systemie lub zapisany
- *   zaległy urlop pracownika), automatycznie wylicza niewykorzystany urlop z `year - 1`
- *   (ograniczony od dołu do 0).
- * - W braku danych z poprzedniego roku stosuje fallback do legacy `employee.carriedOverLeave || 0`.
+ * - W przeciwnym razie sprawdza WYŁĄCZNIE bezpośredni rok poprzedni (`year - 1`, bez wieloletniej
+ *   kaskady sumującej kilka lat): jeśli TEN pracownik ma w `year - 1` wpisy urlopu wypoczynkowego
+ *   lub zapisany `carriedOverLeaveByYear[year - 1]`, wylicza pozostały urlop z `year - 1`:
+ *   `max(0, należny + zapisany_zaległy(year - 1) - wykorzystany_i_zaplanowany(year - 1))`.
+ * - W braku danych z poprzedniego roku zwraca `0` (lub legacy `carriedOverLeave`, jeśli pracownik
+ *   nie posiada jeszcze żadnych wpisów w `carriedOverLeaveByYear`).
  */
 export const resolveEmployeeLeaveInfo = (
     employee: Employee | null | undefined,
     allLeavesData: Record<string, LeaveEntry[]>,
-    year: number,
-    depth: number = 0
+    year: number
 ): ResolvedEmployeeLeaveInfo => {
     if (!employee) {
         return { entitlement: 0, carriedOver: 0, isAutoCarriedOver: false, autoSourceYear: null };
@@ -145,12 +125,12 @@ export const resolveEmployeeLeaveInfo = (
     }
 
     const prevYear = year - 1;
-    if (depth < MAX_CARRYOVER_LOOKBACK_YEARS && hasPreviousYearBaseline(employee, allLeavesData, prevYear)) {
-        const prevInfo = resolveEmployeeLeaveInfo(employee, allLeavesData, prevYear, depth + 1);
-        const employeeKey = employee.displayName || employee.name || '';
-        const employeeLeaves = allLeavesData[employeeKey] || [];
-        const prevYearVacationDays = countVacationWorkdaysInYear(employeeLeaves, prevYear);
-        const autoCarriedOver = Math.max(0, prevInfo.entitlement + prevInfo.carriedOver - prevYearVacationDays);
+    const prevExplicitCarriedOver = employee.carriedOverLeaveByYear?.[prevYear];
+    const prevVacation = getEmployeeVacationDaysInYear(employee, allLeavesData, prevYear);
+
+    if (prevVacation.hasVacationEntries || prevExplicitCarriedOver !== undefined) {
+        const prevCarriedOver = prevExplicitCarriedOver ?? 0;
+        const autoCarriedOver = Math.max(0, entitlement + prevCarriedOver - prevVacation.workdays);
         return {
             entitlement,
             carriedOver: autoCarriedOver,
@@ -159,9 +139,10 @@ export const resolveEmployeeLeaveInfo = (
         };
     }
 
+    const legacyFallback = hasAnyPerYearCarriedOver(employee) ? 0 : (employee.carriedOverLeave || 0);
     return {
         entitlement,
-        carriedOver: employee.carriedOverLeave || 0,
+        carriedOver: legacyFallback,
         isAutoCarriedOver: false,
         autoSourceYear: null,
     };

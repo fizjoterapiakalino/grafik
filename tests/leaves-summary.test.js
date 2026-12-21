@@ -75,7 +75,7 @@ describe('resolveEmployeeLeaveInfo (automatic unused vacation carryover)', () =>
         expect(info2027.isAutoCarriedOver).toBe(true);
     });
 
-    test('falls back to legacy carriedOverLeave when previous year has no data in system', () => {
+    test('falls back to legacy carriedOverLeave when previous year has no data and no per-year records exist', () => {
         const employee = {
             displayName: 'Piotr Zieliński',
             leaveEntitlement: 26,
@@ -86,6 +86,58 @@ describe('resolveEmployeeLeaveInfo (automatic unused vacation carryover)', () =>
         expect(info2026).toEqual({
             entitlement: 26,
             carriedOver: 3,
+            isAutoCarriedOver: false,
+            autoSourceYear: null,
+        });
+    });
+
+    test('does NOT cascade/stack unused days across 2+ years when intermediate year has no explicit carryover', () => {
+        const employee = {
+            displayName: 'Jan Kowalski',
+            leaveEntitlement: 26,
+            carriedOverLeave: 5, // legacy field should NOT leak into 2025 -> 2026 -> 2027 chain
+        };
+        const allLeaves = {
+            'Jan Kowalski': [
+                // 2025: 5 workdays (2025-07-07..2025-07-11) -> would leave 21 unused if cascaded
+                { id: 'v25', type: 'vacation', startDate: '2025-07-07', endDate: '2025-07-11' },
+                // 2026: 20 workdays (4 full work weeks in July 2026: 6-10, 13-17, 20-24, 27-31) -> leaves 6 from 2026
+                { id: 'v26', type: 'vacation', startDate: '2026-07-06', endDate: '2026-07-31' },
+            ],
+        };
+
+        // 2027 must ONLY count unused days from 2026 (26 - 20 = 6), NOT stack 2025 (21) + 2026 (6) + legacy (5)!
+        const info2027 = resolveEmployeeLeaveInfo(employee, allLeaves, 2027);
+        expect(info2027).toEqual({
+            entitlement: 26,
+            carriedOver: 6,
+            isAutoCarriedOver: true,
+            autoSourceYear: 2026,
+        });
+    });
+
+    test('does NOT add +26 phantom days from an empty previous year just because another employee has entries', () => {
+        const employee = {
+            displayName: 'Agata Szarek',
+            leaveEntitlement: 26,
+            carriedOverLeaveByYear: { 2026: 2 },
+            carriedOverLeave: 9, // legacy field must be ignored when carriedOverLeaveByYear exists
+        };
+        const allLeaves = {
+            'Agata Szarek': [
+                { id: 'a26', type: 'vacation', startDate: '2026-07-06', endDate: '2026-07-10' },
+            ],
+            // Another employee already planned a leave in 2027, Agata has not yet
+            'Inny Pracownik': [
+                { id: 'o27', type: 'vacation', startDate: '2027-07-05', endDate: '2027-07-09' },
+            ],
+        };
+
+        // Viewing 2028 for Agata (who has no 2027 leaves and no carriedOverLeaveByYear[2027]) should NOT add +26 or legacy 9
+        const info2028 = resolveEmployeeLeaveInfo(employee, allLeaves, 2028);
+        expect(info2028).toEqual({
+            entitlement: 26,
+            carriedOver: 0,
             isAutoCarriedOver: false,
             autoSourceYear: null,
         });
