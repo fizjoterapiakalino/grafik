@@ -1,21 +1,34 @@
 <div class="leaves-header-controls">
-    <div class="view-tabs">
-        <button id="ganttViewBtn" class="tab-btn active">Widok Gantt</button>
-        <button id="monthlyViewBtn" class="tab-btn">Widok Miesięczny</button>
-        <button id="summaryViewBtn" class="tab-btn">Podsumowanie Roczne</button>
-        <button id="careViewBtn" class="tab-btn">Opieka</button>
+    <div class="leaves-header-left">
+        <div class="view-tabs" role="tablist" aria-label="Widoki urlopów">
+            <button id="ganttViewBtn" type="button" class="tab-btn active" role="tab" aria-selected="true">Widok Gantt</button>
+            <button id="monthlyViewBtn" type="button" class="tab-btn" role="tab" aria-selected="false">Widok Miesięczny</button>
+            <button id="summaryViewBtn" type="button" class="tab-btn" role="tab" aria-selected="false">Podsumowanie Roczne</button>
+        </div>
     </div>
-    <div class="year-selector-container">
-        <label for="yearSelect">Rok:</label>
-        <select id="yearSelect" class="year-select"></select>
+    <div class="leaves-header-right">
+        <div id="leavesHeaderTools" class="leaves-header-tools">
+            <div id="leavesFilterContainer" class="leaves-filter-dropdown-wrapper">
+                <button id="leavesFilterToggleBtn" type="button" class="action-btn outline leaves-filter-btn" aria-expanded="false" aria-controls="leavesFilterDropdown">
+                    <i class="fas fa-filter" aria-hidden="true"></i>
+                    <span>Filtruj</span>
+                    <span id="leavesFilterBadge" class="leaves-filter-badge" style="display: none"></span>
+                </button>
+                <div id="leavesFilterDropdown" class="leaves-filter-dropdown" role="region" aria-label="Filtruj urlopy według typu" hidden>
+                    <div id="leavesLegend" class="leaves-legend"></div>
+                </div>
+            </div>
+            <button id="toggleAllMonthsBtn" type="button" class="action-btn outline leaves-toggle-months-btn">
+                <i class="fas fa-arrows-left-right" aria-hidden="true"></i>
+                <span>Zwiń/Rozwiń</span>
+            </button>
+        </div>
+        <span id="leavesHeaderDivider" class="leaves-header-divider" aria-hidden="true"></span>
+        <div class="year-selector-container">
+            <label for="yearSelect">Rok:</label>
+            <select id="yearSelect" class="year-select"></select>
+        </div>
     </div>
-</div>
-
-<div id="leavesFilterContainer" class="leaves-filter-container"
-    style="padding: 10px; background-color: #f8f9fa; border-radius: 5px; margin-bottom: 15px">
-    <div id="leavesLegend" class="leaves-legend"></div>
-    <button id="currentYearBtn" class="action-btn secondary" style="margin-left: auto">Ten Rok</button>
-    <button id="toggleAllMonthsBtn" class="action-btn outline">Zwiń/Rozwiń wszystko</button>
 </div>
 
 <!-- Gantt View Container (Desktop) -->
@@ -45,7 +58,7 @@
     </table>
 </div>
 
-<div id="careViewContainer" style="display: none"></div>
+<div id="summaryViewContainer" style="display: none"></div>
 
 <div id="contextMenu" class="context-menu">
     <ul>

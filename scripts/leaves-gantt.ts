@@ -1,14 +1,14 @@
 // scripts/leaves-gantt.ts - Gantt View for Leaves Module
 import type { Employee, LeaveEntry, LeavesMap } from './types';
-import { EmployeeManager } from './employee-manager';
 import {
     countWorkdays,
+    getHolidayName,
     hasSaturdayHolidayInMonth,
     hasSaturdayHolidayInRange,
-    isHoliday,
     mergeAdjacentLeaves,
     months,
 } from './common';
+import { resolveEmployeeLeaveInfo } from './leaves-summary';
 import { escapeHTML, toUTCDate, toDateString, formatLocalIsoDate } from './utils';
 
 /**
@@ -60,7 +60,7 @@ export const getEmployeeLeaveLimitByName = (
     for (const [id, emp] of Object.entries(employees)) {
         const name = emp.displayName || emp.name || id;
         if (name === employeeName) {
-            const leaveInfo = EmployeeManager.getLeaveInfoById(id, year);
+            const leaveInfo = resolveEmployeeLeaveInfo(emp, currentLeaves, year);
             const totalLimit = (leaveInfo.entitlement || 0) + (leaveInfo.carriedOver || 0);
             return { totalLimit, employeeId: id };
         }
@@ -142,15 +142,12 @@ export const setCurrentViewData = (
 /**
  * Initialize expanded months:
  * - Current year: expand only current month
- * - Future year: expand all 12 months for comfortable planning
- * - Past year: collapse all months
+ * - Any other year (past or future): collapse all months by default for intuitive overview & scrolling
  */
 export const initExpandedMonths = (year: number): void => {
     const now = new Date();
     const thisYear = now.getFullYear();
-    if (year > thisYear) {
-        expandedMonths = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-    } else if (year === thisYear) {
+    if (year === thisYear) {
         expandedMonths = new Set([now.getMonth()]);
     } else {
         expandedMonths = new Set();
@@ -206,10 +203,10 @@ const isWeekend = (year: number, month: number, day: number): boolean => {
 };
 
 /**
- * Check if a date is a Polish public holiday.
+ * Get Polish public holiday name for a given date, or null if not a holiday.
  */
-const isGanttHoliday = (year: number, month: number, day: number): boolean => {
-    return isHoliday(new Date(Date.UTC(year, month, day)));
+const getGanttHolidayName = (year: number, month: number, day: number): string | null => {
+    return getHolidayName(new Date(Date.UTC(year, month, day)));
 };
 
 /**
@@ -259,11 +256,15 @@ export const renderGanttHeader = (year: number): string => {
 
             for (let day = 1; day <= daysInMonth; day++) {
                 const weekend = isWeekend(year, month, day) ? 'weekend' : '';
-                const holiday = isGanttHoliday(year, month, day) ? 'holiday' : '';
+                const holidayName = getGanttHolidayName(year, month, day);
+                const holiday = holidayName ? 'holiday' : '';
                 const today = isToday(year, month, day) ? 'today' : '';
                 const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-                const title = holiday ? ' title="Święto"' : '';
-                daysHtml += `<div class="gantt-day-header ${weekend} ${holiday} ${today}" data-date="${dateStr}"${title}>${day}</div>`;
+                const escapedHoliday = holidayName ? escapeHTML(holidayName) : '';
+                const holidayAttrs = holidayName
+                    ? ` title="${escapedHoliday}" aria-label="${escapedHoliday}" data-holiday-name="${escapedHoliday}"`
+                    : '';
+                daysHtml += `<div class="gantt-day-header ${weekend} ${holiday} ${today}" data-date="${dateStr}"${holidayAttrs}>${day}</div>`;
             }
         } else {
             // Collapsed month - show full month name
@@ -437,13 +438,18 @@ const renderDayCells = (year: number): string => {
 
             for (let day = 1; day <= daysInMonth; day++) {
                 const weekend = isWeekend(year, month, day) ? 'weekend' : '';
-                const holiday = isGanttHoliday(year, month, day) ? 'holiday' : '';
+                const holidayName = getGanttHolidayName(year, month, day);
+                const holiday = holidayName ? 'holiday' : '';
                 const today = isToday(year, month, day) ? 'today' : '';
                 const monthStart = day === 1 ? 'month-start' : '';
-                const title = holiday ? ' title="Święto"' : '';
+                const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const escapedHoliday = holidayName ? escapeHTML(holidayName) : '';
+                const holidayAttrs = holidayName
+                    ? ` title="${escapedHoliday}" aria-label="${escapedHoliday}" data-holiday-name="${escapedHoliday}"`
+                    : '';
 
                 html += `<div class="gantt-day-cell ${weekend} ${holiday} ${today} ${monthStart}" 
-                             data-date="${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}"${title}>
+                             data-date="${dateStr}"${holidayAttrs}>
                          </div>`;
             }
         } else {
@@ -472,6 +478,28 @@ const renderTimelineRow = (
             ${renderLeaveBars(leaves, year, employeeName)}
         </div>
     `;
+};
+
+/**
+ * Render vertical holiday name labels spanning expanded holiday columns in the timeline body.
+ */
+const renderHolidayColumnLabels = (year: number): string => {
+    let html = '';
+
+    for (let month = 0; month < 12; month++) {
+        if (!expandedMonths.has(month)) continue;
+        const daysInMonth = getDaysInMonth(year, month);
+
+        for (let day = 1; day <= daysInMonth; day++) {
+            const holidayName = getGanttHolidayName(year, month, day);
+            if (!holidayName) continue;
+            const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            const escapedHoliday = escapeHTML(holidayName);
+            html += `<div class="gantt-holiday-column-label" data-holiday-date="${dateStr}" aria-hidden="true"><span>${escapedHoliday}</span></div>`;
+        }
+    }
+
+    return html;
 };
 
 /**
@@ -512,8 +540,8 @@ export const renderGanttView = (
         const employeeName = emp.displayName || emp.name || empId;
         const employeeLeaves = leaves[employeeName] || [];
 
-        // Calculate leave stats
-        const leaveInfo = EmployeeManager.getLeaveInfoById(empId, year);
+        // Calculate leave stats (including auto-calculated carryover when not overridden)
+        const leaveInfo = resolveEmployeeLeaveInfo(emp, leaves, year);
         const totalLimit = (leaveInfo.entitlement || 0) + (leaveInfo.carriedOver || 0);
         const plannedDays = calculatePlannedVacationDays(employeeLeaves, year);
         const remainingDays = totalLimit - plannedDays;
@@ -537,9 +565,9 @@ export const renderGanttView = (
     }
 
     employeesList.innerHTML = employeesHtml;
-    timelineBody.innerHTML = timelineHtml;
+    timelineBody.innerHTML = timelineHtml + renderHolidayColumnLabels(year);
 
-    // Update leave bar positions after DOM is rendered
+    // Update leave bar and holiday column label positions after DOM is rendered
     requestAnimationFrame(() => {
         updateLeaveBarPositions(timelineBody, year);
     });
@@ -641,6 +669,22 @@ const updateLeaveBarPositions = (timelineBody: HTMLElement, year: number): void 
             leaveBar.style.left = `${leftPx}px`;
         }
     });
+
+    const firstRow = timelineBody.querySelector('.gantt-timeline-row') as HTMLElement | null;
+    if (firstRow) {
+        timelineBody.querySelectorAll<HTMLElement>('.gantt-holiday-column-label[data-holiday-date]').forEach((label) => {
+            const holidayDate = label.dataset.holidayDate;
+            if (!holidayDate) return;
+            const dayCell = firstRow.querySelector(`.gantt-day-cell[data-date="${holidayDate}"]`) as HTMLElement | null;
+            if (!dayCell) {
+                label.style.display = 'none';
+                return;
+            }
+            label.style.display = '';
+            label.style.left = `${dayCell.offsetLeft}px`;
+            label.style.width = `${dayCell.offsetWidth}px`;
+        });
+    }
 };
 
 /**

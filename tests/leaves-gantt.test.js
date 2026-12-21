@@ -13,11 +13,12 @@ import {
     expandAllMonths,
     initExpandedMonths,
     isMonthExpanded,
-    renderGanttHeader,
+    renderGanttView,
     showLeaveTypePopup,
     destroyGanttPopups,
 } from '../scripts/leaves-gantt.js';
 import {
+    getHolidayName,
     hasSaturdayHolidayInMonth,
     hasSaturdayHolidayInRange,
     mergeAdjacentLeaves,
@@ -43,15 +44,44 @@ describe('leaves Gantt helpers', () => {
         expect(calculateWorkingDays('2026-06-01', '2026-06-05')).toBe(4);
     });
 
-    test('marks holiday days in the expanded Gantt header', () => {
+    test('marks holiday days with exact Polish holiday names in Gantt header, cells, and column labels', () => {
         expandAllMonths();
 
-        document.body.innerHTML = renderGanttHeader(2026);
+        document.body.innerHTML = `
+            <div id="ganttTimelineHeader"></div>
+            <div id="ganttEmployeesList"></div>
+            <div id="ganttTimelineBody"></div>
+            <div id="ganttScrollWrapper"></div>
+        `;
+
+        renderGanttView(
+            { emp1: { displayName: 'Jan Kowalski', leaveEntitlement: 26 } },
+            {},
+            2026
+        );
 
         const holidayHeader = document.querySelector('.gantt-day-header[data-date="2026-06-04"]');
         expect(holidayHeader).not.toBeNull();
         expect(holidayHeader.classList.contains('holiday')).toBe(true);
-        expect(holidayHeader.title).toBe('Święto');
+        expect(holidayHeader.title).toBe('Boże Ciało');
+        expect(holidayHeader.dataset.holidayName).toBe('Boże Ciało');
+
+        const holidayCell = document.querySelector('.gantt-day-cell[data-date="2026-06-04"]');
+        expect(holidayCell).not.toBeNull();
+        expect(holidayCell.classList.contains('holiday')).toBe(true);
+        expect(holidayCell.title).toBe('Boże Ciało');
+        expect(holidayCell.dataset.holidayName).toBe('Boże Ciało');
+
+        const columnLabel = document.querySelector('.gantt-holiday-column-label[data-holiday-date="2026-06-04"]');
+        expect(columnLabel).not.toBeNull();
+        expect(columnLabel.textContent).toBe('Boże Ciało');
+
+        // Verify fixed and movable holiday names directly
+        expect(getHolidayName(new Date(Date.UTC(2026, 0, 1)))).toBe('Nowy Rok');
+        expect(getHolidayName(new Date(Date.UTC(2026, 4, 3)))).toBe('Święto Konstytucji 3 Maja');
+        expect(getHolidayName(new Date(Date.UTC(2025, 11, 24)))).toBe('Wigilia Bożego Narodzenia');
+        expect(getHolidayName(new Date(Date.UTC(2024, 11, 24)))).toBeNull();
+        expect(getHolidayName(new Date(Date.UTC(2026, 5, 4)))).toBe('Boże Ciało');
     });
 
     test('calculates correct working days across October DST transition without +/- 1 day shift', () => {
@@ -84,12 +114,23 @@ describe('leaves Gantt helpers', () => {
         }).not.toThrow();
     });
 
-    test('initExpandedMonths expands all 12 months for a future year', () => {
-        const nextYear = new Date().getFullYear() + 1;
+    test('initExpandedMonths collapses all 12 months for any year other than the current year', () => {
+        const thisYear = new Date().getFullYear();
+        const nextYear = thisYear + 1;
+        const prevYear = thisYear - 1;
+
         initExpandedMonths(nextYear);
         for (let m = 0; m < 12; m++) {
-            expect(isMonthExpanded(m)).toBe(true);
+            expect(isMonthExpanded(m)).toBe(false);
         }
+
+        initExpandedMonths(prevYear);
+        for (let m = 0; m < 12; m++) {
+            expect(isMonthExpanded(m)).toBe(false);
+        }
+
+        initExpandedMonths(thisYear);
+        expect(isMonthExpanded(new Date().getMonth())).toBe(true);
     });
 
     test('hasSaturdayHolidayInMonth detects Polish Saturday holidays accurately', () => {

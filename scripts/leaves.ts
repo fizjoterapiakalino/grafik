@@ -3,7 +3,7 @@ import { debugLog } from './common.js';
 import { db as dbRaw } from './firebase-config.js';
 import { AppConfig, hideLoadingOverlay, mergeAdjacentLeaves, months } from './common.js';
 import { EmployeeManager } from './employee-manager.js';
-import { LeavesSummary, LeavesCareSummary } from './leaves-summary.js';
+import { LeavesSummary, resolveEmployeeLeaveInfo } from './leaves-summary.js';
 import { CalendarModal } from './calendar-modal.js';
 import { toUTCDate, toDateString } from './utils.js';
 import { printLeavesTableToPdf } from './leaves-pdf.js';
@@ -66,14 +66,16 @@ export const Leaves: LeavesAPI = (() => {
     let ganttViewBtn: HTMLElement | null = null;
     let monthlyViewBtn: HTMLElement | null = null;
     let summaryViewBtn: HTMLElement | null = null;
-    let careViewBtn: HTMLElement | null = null;
     let ganttViewContainer: HTMLElement | null = null;
     let ganttMobileViewContainer: HTMLElement | null = null;
     let monthlyViewContainer: HTMLElement | null = null;
-    let careViewContainer: HTMLElement | null = null;
+    let summaryViewContainer: HTMLElement | null = null;
     let leavesFilterContainer: HTMLElement | null = null;
+    let leavesFilterToggleBtn: HTMLButtonElement | null = null;
+    let leavesFilterDropdown: HTMLElement | null = null;
+    let leavesFilterBadge: HTMLElement | null = null;
+    let leavesHeaderDivider: HTMLElement | null = null;
     let yearSelect: HTMLSelectElement | null = null;
-    let currentYearBtn: HTMLElement | null = null;
     let toggleAllMonthsBtn: HTMLElement | null = null;
     let printLeavesNavbarBtn: HTMLElement | null = null;
 
@@ -116,7 +118,7 @@ export const Leaves: LeavesAPI = (() => {
     const _handleAppSearch = (e: Event): void => {
         const { searchTerm } = (e as CustomEvent<{ searchTerm: string }>).detail;
         const lowerCaseSearchTerm = searchTerm.toLowerCase();
-        document.querySelectorAll('#leavesTableBody tr').forEach((row) => {
+        document.querySelectorAll('#leavesTableBody tr, #summaryViewContainer tbody tr').forEach((row) => {
             const tr = row as HTMLTableRowElement;
             tr.style.display = (tr.dataset.employee || '').toLowerCase().includes(lowerCaseSearchTerm) ? '' : 'none';
         });
@@ -275,8 +277,6 @@ export const Leaves: LeavesAPI = (() => {
             await showMonthlyView();
         } else if (summaryViewBtn?.classList.contains('active')) {
             await showSummaryView();
-        } else if (careViewBtn?.classList.contains('active')) {
-            await showCareView();
         }
     };
 
@@ -305,10 +305,56 @@ export const Leaves: LeavesAPI = (() => {
         yearSelect.addEventListener('change', handleYearChange);
     };
 
+    const closeFilterDropdown = (): void => {
+        if (!leavesFilterDropdown || !leavesFilterToggleBtn) return;
+        leavesFilterDropdown.hidden = true;
+        leavesFilterToggleBtn.setAttribute('aria-expanded', 'false');
+    };
+
+    const toggleFilterDropdown = (event: Event): void => {
+        event.stopPropagation();
+        if (!leavesFilterDropdown || !leavesFilterToggleBtn) return;
+        const nextOpen = leavesFilterDropdown.hidden;
+        leavesFilterDropdown.hidden = !nextOpen;
+        leavesFilterToggleBtn.setAttribute('aria-expanded', String(nextOpen));
+    };
+
+    const _handleDocumentClickForFilter = (event: Event): void => {
+        if (!leavesFilterDropdown || leavesFilterDropdown.hidden) return;
+        const target = event.target as HTMLElement | null;
+        if (target && leavesFilterContainer?.contains(target)) return;
+        closeFilterDropdown();
+    };
+
+    const _handleFilterEscape = (event: KeyboardEvent): void => {
+        if (event.key === 'Escape' && leavesFilterDropdown && !leavesFilterDropdown.hidden) {
+            closeFilterDropdown();
+            leavesFilterToggleBtn?.focus();
+        }
+    };
+
+    const updateFilterBadge = (): void => {
+        if (!leavesFilterBadge) return;
+        const leaveTypeSelect = document.getElementById('leaveTypeSelect') as HTMLSelectElement | null;
+        const totalTypes = leaveTypeSelect?.options.length || 0;
+        if (totalTypes > 0 && activeFilters.size < totalTypes) {
+            leavesFilterBadge.textContent = `${activeFilters.size}/${totalTypes}`;
+            leavesFilterBadge.style.display = 'inline-flex';
+        } else {
+            leavesFilterBadge.style.display = 'none';
+        }
+    };
+
+    const applyGanttTypeFilters = (): void => {
+        document.querySelectorAll<HTMLElement>('#ganttTimelineBody .gantt-leave-bar').forEach((bar) => {
+            const type = bar.dataset.type || 'vacation';
+            bar.style.display = activeFilters.has(type) ? '' : 'none';
+        });
+    };
+
     const generateLegendAndFilters = (): void => {
         const legendContainer = document.getElementById('leavesLegend');
         if (!legendContainer) return;
-        legendContainer.innerHTML = '<strong>Filtruj wg typu:</strong>';
         const leaveTypeSelect = document.getElementById('leaveTypeSelect') as HTMLSelectElement | null;
         if (!leaveTypeSelect) return;
 
@@ -335,6 +381,8 @@ export const Leaves: LeavesAPI = (() => {
             legendContainer.appendChild(filterItem);
         });
 
+        updateFilterBadge();
+
         const handleFilterChange = async (e: Event): Promise<void> => {
             const target = e.target as HTMLInputElement;
             if (target.classList.contains('filter-checkbox')) {
@@ -343,8 +391,13 @@ export const Leaves: LeavesAPI = (() => {
                 } else {
                     activeFilters.delete(target.value);
                 }
-                const allLeaves = await getAllLeavesData();
-                renderAllEmployeeLeaves(allLeaves);
+                updateFilterBadge();
+                if (ganttViewBtn?.classList.contains('active')) {
+                    applyGanttTypeFilters();
+                } else {
+                    const allLeaves = await getAllLeavesData();
+                    renderAllEmployeeLeaves(allLeaves);
+                }
             }
         };
 
@@ -361,14 +414,16 @@ export const Leaves: LeavesAPI = (() => {
         ganttViewBtn = document.getElementById('ganttViewBtn');
         monthlyViewBtn = document.getElementById('monthlyViewBtn');
         summaryViewBtn = document.getElementById('summaryViewBtn');
-        careViewBtn = document.getElementById('careViewBtn');
         ganttViewContainer = document.getElementById('ganttViewContainer');
         ganttMobileViewContainer = document.getElementById('ganttMobileViewContainer');
         monthlyViewContainer = document.getElementById('monthlyViewContainer');
-        careViewContainer = document.getElementById('careViewContainer');
+        summaryViewContainer = document.getElementById('summaryViewContainer');
         leavesFilterContainer = document.getElementById('leavesFilterContainer');
+        leavesFilterToggleBtn = document.getElementById('leavesFilterToggleBtn') as HTMLButtonElement | null;
+        leavesFilterDropdown = document.getElementById('leavesFilterDropdown');
+        leavesFilterBadge = document.getElementById('leavesFilterBadge');
+        leavesHeaderDivider = document.getElementById('leavesHeaderDivider');
         yearSelect = document.getElementById('yearSelect') as HTMLSelectElement | null;
-        currentYearBtn = document.getElementById('currentYearBtn');
         toggleAllMonthsBtn = document.getElementById('toggleAllMonthsBtn');
         printLeavesNavbarBtn = document.getElementById('printLeavesNavbarBtn');
 
@@ -425,13 +480,14 @@ export const Leaves: LeavesAPI = (() => {
         ganttViewBtn?.removeEventListener('click', showGanttView);
         monthlyViewBtn?.removeEventListener('click', showMonthlyView);
         summaryViewBtn?.removeEventListener('click', showSummaryView);
-        careViewBtn?.removeEventListener('click', showCareView);
         leavesTableBody?.removeEventListener('dblclick', _handleTableDblClick);
         leavesTableBody?.removeEventListener('click', _handleTableClick);
         document.removeEventListener('keydown', _handleKeyDown);
+        document.removeEventListener('keydown', _handleFilterEscape);
+        document.removeEventListener('click', _handleDocumentClickForFilter);
         document.removeEventListener('app:search', _handleAppSearch);
         yearSelect?.removeEventListener('change', handleYearChange);
-        currentYearBtn?.removeEventListener('click', handleCurrentYearClick);
+        leavesFilterToggleBtn?.removeEventListener('click', toggleFilterDropdown);
         toggleAllMonthsBtn?.removeEventListener('click', handleToggleAllMonths);
         printLeavesNavbarBtn?.removeEventListener('click', handlePrintLeaves);
 
@@ -465,7 +521,7 @@ export const Leaves: LeavesAPI = (() => {
             const allLeaves = await getAllLeavesData();
             const existingLeaves = allLeaves[employeeName] || [];
 
-            const leaveInfo = EmployeeManager.getLeaveInfoById(employeeId, currentYear);
+            const leaveInfo = resolveEmployeeLeaveInfo(EmployeeManager.getById(employeeId), allLeaves, currentYear);
             const totalLimit = (leaveInfo.entitlement || 0) + (leaveInfo.carriedOver || 0);
 
             const updatedLeaves = await CalendarModal.open(employeeName, existingLeaves, monthIndex, currentYear, {
@@ -518,12 +574,13 @@ export const Leaves: LeavesAPI = (() => {
         ganttViewBtn?.addEventListener('click', showGanttView);
         monthlyViewBtn?.addEventListener('click', showMonthlyView);
         summaryViewBtn?.addEventListener('click', showSummaryView);
-        careViewBtn?.addEventListener('click', showCareView);
         leavesTableBody?.addEventListener('dblclick', _handleTableDblClick);
         leavesTableBody?.addEventListener('click', _handleTableClick);
         document.addEventListener('keydown', _handleKeyDown);
+        document.addEventListener('keydown', _handleFilterEscape);
+        document.addEventListener('click', _handleDocumentClickForFilter);
         document.addEventListener('app:search', _handleAppSearch);
-        currentYearBtn?.addEventListener('click', handleCurrentYearClick);
+        leavesFilterToggleBtn?.addEventListener('click', toggleFilterDropdown);
         toggleAllMonthsBtn?.addEventListener('click', handleToggleAllMonths);
         printLeavesNavbarBtn?.addEventListener('click', handlePrintLeaves);
 
@@ -550,6 +607,7 @@ export const Leaves: LeavesAPI = (() => {
         };
 
         leavesTableBody?.addEventListener('click', handleCardToggle, true);
+        summaryViewContainer?.addEventListener('click', handleCardToggle, true);
     };
 
     /**
@@ -559,14 +617,18 @@ export const Leaves: LeavesAPI = (() => {
         ganttViewBtn?.classList.add('active');
         monthlyViewBtn?.classList.remove('active');
         summaryViewBtn?.classList.remove('active');
-        careViewBtn?.classList.remove('active');
+        ganttViewBtn?.setAttribute('aria-selected', 'true');
+        monthlyViewBtn?.setAttribute('aria-selected', 'false');
+        summaryViewBtn?.setAttribute('aria-selected', 'false');
 
         if (ganttViewContainer) ganttViewContainer.style.display = '';
         if (ganttMobileViewContainer) ganttMobileViewContainer.style.display = '';
         if (monthlyViewContainer) monthlyViewContainer.style.display = 'none';
-        if (careViewContainer) careViewContainer.style.display = 'none';
-        if (leavesFilterContainer) leavesFilterContainer.style.display = 'flex';
+        if (summaryViewContainer) summaryViewContainer.style.display = 'none';
+        if (leavesFilterContainer) leavesFilterContainer.style.display = '';
         if (toggleAllMonthsBtn) toggleAllMonthsBtn.style.display = '';
+        if (leavesHeaderDivider) leavesHeaderDivider.style.display = '';
+        closeFilterDropdown();
 
         // Initialize expanded months only when entering Gantt for a different year
         // so adding/editing a leave or snapshot refresh never collapses user-expanded months
@@ -585,12 +647,14 @@ export const Leaves: LeavesAPI = (() => {
         // Set callback for month toggle re-rendering
         setOnMonthToggle(() => {
             renderGanttView(employees, appState.leaves, currentYear);
+            applyGanttTypeFilters();
             setupMonthToggle();
             setupGanttInteractions();
         });
 
         // Render desktop Gantt view
         renderGanttView(employees, allLeaves, currentYear);
+        applyGanttTypeFilters();
 
         // Render mobile list view
         if (ganttMobileViewContainer) {
@@ -854,14 +918,18 @@ export const Leaves: LeavesAPI = (() => {
         ganttViewBtn?.classList.remove('active');
         monthlyViewBtn?.classList.add('active');
         summaryViewBtn?.classList.remove('active');
-        careViewBtn?.classList.remove('active');
+        ganttViewBtn?.setAttribute('aria-selected', 'false');
+        monthlyViewBtn?.setAttribute('aria-selected', 'true');
+        summaryViewBtn?.setAttribute('aria-selected', 'false');
 
         if (ganttViewContainer) ganttViewContainer.style.display = 'none';
         if (ganttMobileViewContainer) ganttMobileViewContainer.style.display = 'none';
         if (monthlyViewContainer) monthlyViewContainer.style.display = '';
-        if (careViewContainer) careViewContainer.style.display = 'none';
-        if (leavesFilterContainer) leavesFilterContainer.style.display = 'flex';
+        if (summaryViewContainer) summaryViewContainer.style.display = 'none';
+        if (leavesFilterContainer) leavesFilterContainer.style.display = '';
         if (toggleAllMonthsBtn) toggleAllMonthsBtn.style.display = 'none';
+        if (leavesHeaderDivider) leavesHeaderDivider.style.display = '';
+        closeFilterDropdown();
 
         generateTableHeaders();
         const employees = EmployeeManager.getAll();
@@ -870,18 +938,6 @@ export const Leaves: LeavesAPI = (() => {
         appState.leaves = allLeaves;
         renderAllEmployeeLeaves(allLeaves);
         highlightCurrentMonth();
-    };
-
-    const handleCurrentYearClick = async (): Promise<void> => {
-        const now = new Date();
-        const thisYear = now.getUTCFullYear();
-        if (currentYear !== thisYear) {
-            currentYear = thisYear;
-            if (yearSelect) yearSelect.value = String(currentYear);
-            await refreshCurrentView();
-        } else {
-            highlightCurrentMonth();
-        }
     };
 
     const handleToggleAllMonths = async (): Promise<void> => {
@@ -903,6 +959,7 @@ export const Leaves: LeavesAPI = (() => {
         const employees = EmployeeManager.getAll();
         const allLeaves = await getAllLeavesData();
         renderGanttView(employees, allLeaves, currentYear);
+        applyGanttTypeFilters();
         setupMonthToggle();
         setupGanttInteractions();
     };
@@ -952,37 +1009,23 @@ export const Leaves: LeavesAPI = (() => {
         ganttViewBtn?.classList.remove('active');
         monthlyViewBtn?.classList.remove('active');
         summaryViewBtn?.classList.add('active');
-        careViewBtn?.classList.remove('active');
-
-        if (ganttViewContainer) ganttViewContainer.style.display = 'none';
-        if (ganttMobileViewContainer) ganttMobileViewContainer.style.display = 'none';
-        if (monthlyViewContainer) monthlyViewContainer.style.display = '';
-        if (careViewContainer) careViewContainer.style.display = 'none';
-        if (leavesFilterContainer) leavesFilterContainer.style.display = 'none';
-        if (toggleAllMonthsBtn) toggleAllMonthsBtn.style.display = 'none';
-
-        const allLeaves = await getAllLeavesData();
-        if (leavesHeaderRow && leavesTableBody) {
-            LeavesSummary.render(leavesHeaderRow, leavesTableBody, allLeaves, currentYear);
-        }
-    };
-
-    const showCareView = async (): Promise<void> => {
-        ganttViewBtn?.classList.remove('active');
-        monthlyViewBtn?.classList.remove('active');
-        summaryViewBtn?.classList.remove('active');
-        careViewBtn?.classList.add('active');
+        ganttViewBtn?.setAttribute('aria-selected', 'false');
+        monthlyViewBtn?.setAttribute('aria-selected', 'false');
+        summaryViewBtn?.setAttribute('aria-selected', 'true');
 
         if (ganttViewContainer) ganttViewContainer.style.display = 'none';
         if (ganttMobileViewContainer) ganttMobileViewContainer.style.display = 'none';
         if (monthlyViewContainer) monthlyViewContainer.style.display = 'none';
-        if (careViewContainer) careViewContainer.style.display = 'block';
+        if (summaryViewContainer) summaryViewContainer.style.display = 'block';
         if (leavesFilterContainer) leavesFilterContainer.style.display = 'none';
         if (toggleAllMonthsBtn) toggleAllMonthsBtn.style.display = 'none';
+        if (leavesHeaderDivider) leavesHeaderDivider.style.display = 'none';
+        closeFilterDropdown();
 
         const allLeaves = await getAllLeavesData();
-        if (careViewContainer) {
-            LeavesCareSummary.render(careViewContainer, allLeaves, currentYear);
+        appState.leaves = allLeaves;
+        if (summaryViewContainer) {
+            LeavesSummary.render(summaryViewContainer, allLeaves, currentYear);
         }
     };
 
@@ -1090,7 +1133,7 @@ export const Leaves: LeavesAPI = (() => {
         const nameCell = employeeRow.querySelector('.employee-name-cell');
         if (!nameCell || !employeeId) return;
 
-        const leaveInfo = EmployeeManager.getLeaveInfoById(employeeId, currentYear);
+        const leaveInfo = resolveEmployeeLeaveInfo(EmployeeManager.getById(employeeId), appState.leaves, currentYear);
         const totalLimit = (leaveInfo.entitlement || 0) + (leaveInfo.carriedOver || 0);
 
         let plannedDays = 0;

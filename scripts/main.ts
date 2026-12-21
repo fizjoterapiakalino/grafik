@@ -8,6 +8,7 @@ import './common.js';
 import './shared.js';
 import { ColorPreferences } from './color-preferences.js';
 import { MobileZen } from './mobile-zen.js';
+import { SeasonalEvents } from './seasonal-events.js';
 import { registerSW } from 'virtual:pwa-register';
 
 // PWA Install Prompt Logic
@@ -53,6 +54,7 @@ window.addEventListener('appinstalled', () => {
 document.addEventListener('DOMContentLoaded', () => {
     ColorPreferences.init(); // Apply saved color preferences
     MobileZen.init(); // Apply saved mobile zen mode
+    void SeasonalEvents.init(); // Lazy-load seasonal accents only during holiday windows
     ConnectionMonitor.init(); // Monitor Firebase connection status
     Router.init();
     BackupService.initAutoBackup();

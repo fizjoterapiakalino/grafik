@@ -4,44 +4,61 @@
     background-color: var(--color-gray-50);
 }
 
-/* Styl dla zakładek przełączających widok */
+/* Styl dla zakładek przełączających widok (segmented control) */
 .view-tabs {
-    border-bottom: 2px solid var(--color-gray-300);
-    margin-bottom: var(--spacing-lg);
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    background-color: var(--color-gray-200);
+    border-radius: var(--border-radius-sm);
 }
 
 .tab-btn {
-    padding: 10px 20px;
+    height: 32px;
+    padding: 0 14px;
     cursor: pointer;
     border: none;
+    border-radius: calc(var(--border-radius-sm) - 2px);
     background-color: transparent;
-    border-bottom: 2px solid transparent;
-    margin-bottom: -2px;
-    font-size: 1em;
-    color: var(--color-text-light);
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--color-gray-600);
+    white-space: nowrap;
     transition:
-        color 0.2s,
-        border-color 0.2s;
+        color 0.15s ease,
+        background-color 0.15s ease,
+        box-shadow 0.15s ease;
 }
 
 .tab-btn:hover {
-    color: var(--color-secondary);
+    color: var(--color-primary-700);
+    background-color: rgba(255, 255, 255, 0.55);
 }
 
 .tab-btn.active {
-    font-weight: bold;
-    color: var(--color-secondary);
-    border-bottom: 2px solid var(--color-secondary);
+    font-weight: 700;
+    color: var(--color-primary-700);
+    background-color: var(--color-white);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
 }
 
-#monthlyViewContainer {
+.tab-btn:focus-visible {
+    outline: 2px solid var(--color-primary-500);
+    outline-offset: 1px;
+}
+
+#monthlyViewContainer,
+.summary-table-wrapper {
     width: 100%;
     max-width: 100%;
-    max-height: calc(100vh - 200px);
+    max-height: calc(100vh - 165px);
     overflow: auto;
     box-sizing: border-box;
-    padding-right: 12px;
-    padding-bottom: 12px;
+    background-color: var(--color-white);
+    border: 1px solid var(--color-gray-200);
+    border-radius: var(--border-radius);
+    box-shadow: var(--shadow-sm);
 }
 
 /* Tabela urlopów i podsumowania */
@@ -50,13 +67,8 @@
     width: 100%;
     border-collapse: separate;
     border-spacing: 0;
-    margin-top: var(--spacing-lg);
-    box-shadow: var(--shadow-sm);
-    background-color: var(--glass-bg);
-    backdrop-filter: var(--glass-blur);
-    border: var(--glass-border);
-    border-radius: var(--border-radius);
-    /* Ensure radius is applied if border-collapse doesn't override */
+    margin-top: 0;
+    background-color: var(--color-white);
 }
 
 .leaves-table {
@@ -75,11 +87,11 @@
     box-sizing: border-box;
 }
 
-.leaves-table th:first-child,
-.summary-table th:first-child {
+.leaves-table tr:first-child th:first-child,
+.summary-table tr:first-child th:first-child {
     background-color: var(--color-gray-800);
+    border-color: var(--color-gray-800);
     z-index: 2;
-    /* Ensure it stays above sticky columns if any */
 }
 
 .leaves-table th:first-child,
@@ -136,12 +148,74 @@ table.summary-table tbody tr td.editable-carried-over:focus {
     box-shadow: inset 0 0 5px rgba(0, 0, 0, 0.1);
 }
 
-.employee-name-cell {
+.combined-summary-table thead {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+}
+
+.combined-summary-table th {
+    text-align: center;
+    font-size: 0.88rem;
+    padding: 8px 10px;
+}
+
+.combined-summary-table .summary-group-row th:first-child,
+.combined-summary-table td.summary-employee-cell {
+    text-align: left;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.combined-summary-table td {
+    padding: 10px 10px;
+    font-size: 0.92rem;
+}
+
+.combined-summary-table .summary-group-vacation {
+    background-color: var(--color-primary-700);
+    border-right: 2px solid var(--color-white);
+}
+
+.combined-summary-table .summary-group-care {
+    background-color: #155e75;
+    border-color: #164e63;
+}
+
+.combined-summary-table .summary-sub-row th:nth-child(n+7) {
+    background-color: #0e7490;
+    border-color: #155e75;
+}
+
+.combined-summary-table .summary-section-end {
+    border-right: 2px solid var(--color-gray-400);
+}
+
+.combined-summary-table td.editable-carried-over {
+    cursor: pointer;
+    background-color: #fffde7;
+    font-weight: 700;
+    text-align: center;
+}
+
+.combined-summary-table td.editable-carried-over.is-auto-calculated {
+    background-color: #fef9c3;
+    border-bottom: 2px dashed #ca8a04;
+}
+
+.combined-summary-table td.care-cell,
+.combined-summary-table td.care-total-cell {
+    white-space: nowrap;
+}
+
+.leaves-table td.employee-name-cell {
     font-weight: bold;
     position: sticky;
     left: 0;
     background-color: var(--color-gray-100);
     z-index: 1;
+    text-align: left;
+    padding-left: 14px;
 }
 
 .employee-name-text {
@@ -1089,34 +1163,67 @@ table.summary-table tbody tr td.editable-carried-over:focus {
     transition: none;
 }
 
-/* Kontener filtra i legendy */
-.leaves-filter-container {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 20px;
+/* Kontener filtra (popover w pasku zakładek) i legendy */
+.leaves-filter-dropdown-wrapper {
+    position: relative;
+    display: inline-flex;
     align-items: center;
-    padding: 15px;
-    background-color: var(--color-gray-50);
-    border: 1px solid var(--color-gray-300);
-    border-radius: 5px;
-    margin-bottom: 15px;
 }
 
-.leaves-filter-container strong {
-    margin-right: 10px;
+.leaves-filter-btn,
+.leaves-toggle-months-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 38px;
+    padding: 0 12px;
+    font-size: 0.9rem;
     font-weight: 600;
-    font-size: 1em;
+    white-space: nowrap;
+    border-radius: var(--border-radius-sm);
+    box-sizing: border-box;
+}
+
+.leaves-filter-badge {
+    align-items: center;
+    justify-content: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background-color: var(--color-primary-600);
+    color: var(--color-white);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.leaves-filter-dropdown {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    left: auto;
+    z-index: 40;
+    min-width: 260px;
+    padding: 12px 14px;
+    background-color: var(--color-white);
+    border: 1px solid var(--color-gray-300);
+    border-radius: var(--border-radius-sm);
+    box-shadow: var(--shadow-lg);
+}
+
+.leaves-filter-dropdown strong {
+    display: block;
+    width: 100%;
+    margin-bottom: 4px;
+    font-weight: 600;
+    font-size: 0.88rem;
     color: var(--color-gray-700);
 }
 
-/* Removed redundant .action-btn styles - using components.css */
-/* Kept .leaves-legend and specific filter styles */
-
 .leaves-legend {
     display: flex;
-    flex-wrap: wrap;
-    gap: 20px;
-    align-items: center;
+    flex-direction: column;
+    gap: 8px;
+    align-items: stretch;
 }
 
 .legend-item,
@@ -1129,6 +1236,7 @@ table.summary-table tbody tr td.editable-carried-over:focus {
 }
 
 .filter-toggle {
+    position: relative;
     border: 1px solid var(--color-gray-300);
     border-radius: 999px;
     background: var(--color-white);
@@ -1150,28 +1258,28 @@ table.summary-table tbody tr td.editable-carried-over:focus {
     color: var(--color-gray-700);
 }
 
-.leaves-filter-container .legend-color-box {
+.leaves-filter-dropdown .legend-color-box {
     display: inline-block;
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
     border-radius: 4px;
     vertical-align: middle;
-    margin-right: 5px;
     cursor: pointer;
     border: 2px solid transparent;
+    flex-shrink: 0;
     transition: border-color 0.2s ease-in-out;
 }
 
-.leaves-filter-container .filter-checkbox:checked+.legend-color-box {
+.leaves-filter-dropdown .filter-checkbox:checked+.legend-color-box {
     border-color: #333;
     box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.2);
 }
 
-.leaves-filter-container .legend-color-box:hover {
+.leaves-filter-dropdown .legend-color-box:hover {
     opacity: 0.8;
 }
 
-.leaves-filter-container .filter-checkbox {
+.leaves-filter-dropdown .filter-checkbox {
     position: absolute;
     opacity: 0;
     width: 0;
@@ -1383,29 +1491,21 @@ table.summary-table tbody tr td.editable-carried-over:focus {
     /* Hide non-printable elements */
     .app-header,
     .view-tabs,
-    .leaves-filter-container>*:not(.leaves-legend),
+    .leaves-header-tools,
+    .leaves-header-right,
     #contextMenu,
     #loadingOverlay,
     #toast-container,
     .modal-overlay,
     #printLeavesBtn,
-    #currentYearBtn,
     .year-select,
     [for='yearSelect'] {
         display: none !important;
     }
 
-    /* Filters logic: Keep legend but maybe simplify */
-    .leaves-filter-container {
-        border: none;
-        background: none;
-        padding: 5px;
-        margin-bottom: 20px;
-        display: block !important;
-    }
-
     .leaves-legend {
         display: flex;
+        flex-direction: row;
         flex-wrap: wrap;
         gap: 15px;
     }
@@ -1649,51 +1749,36 @@ table.summary-table tbody tr td.editable-carried-over:focus {
         pointer-events: auto;
     }
 
-    /* Summary Table specifics for labels */
-    .summary-table td:nth-of-type(2)::before {
-        content: 'Należny';
-    }
-
-    .summary-table td:nth-of-type(3)::before {
-        content: 'Zaległy';
-    }
-
-    .summary-table td:nth-of-type(4)::before {
-        content: 'Łącznie';
-    }
-
-    .summary-table td:nth-of-type(5)::before {
-        content: 'Wykorzystano';
-    }
-
-    .summary-table td:nth-of-type(6)::before {
-        content: 'Zaplanowano';
-    }
-
-    .summary-table td:nth-of-type(7)::before {
-        content: 'Pozostało';
+    /* Summary Table uses data-label attributes on each cell */
+    .summary-table td:not(:first-child)::before {
+        min-width: 115px;
     }
 
     /* Header Controls Stack */
     .leaves-header-controls {
         flex-direction: column;
-        align-items: flex-start;
-        gap: var(--spacing-md);
+        align-items: stretch;
+        gap: var(--spacing-sm);
+    }
+
+    .leaves-header-left,
+    .leaves-header-right {
+        width: 100%;
+        justify-content: space-between;
+        flex-wrap: wrap;
+    }
+
+    .leaves-header-divider {
+        display: none;
+    }
+
+    .leaves-filter-dropdown {
+        right: auto;
+        left: 0;
     }
 
     .year-selector-container {
-        width: 100%;
-        justify-content: space-between;
-    }
-
-    /* Filter Container Optimization */
-    .leaves-filter-container {
-        gap: 10px;
-        padding: 10px;
-    }
-
-    .leaves-legend {
-        gap: 10px;
+        justify-content: flex-end;
     }
 
     .legend-item {
@@ -1706,59 +1791,75 @@ table.summary-table tbody tr td.editable-carried-over:focus {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    border-bottom: 2px solid var(--color-gray-300);
-    margin-bottom: var(--spacing-lg);
-    padding-bottom: 5px;
-    margin-top: 12px;
-    /* Restore gap to avoid touching the nav bar */
+    flex-wrap: wrap;
+    gap: 12px;
+    border-bottom: 1px solid var(--color-gray-200);
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    margin-top: 8px;
 }
 
-.leaves-header-controls .view-tabs {
-    border-bottom: none;
-    margin-bottom: 0;
-}
-
-.year-selector-container {
+.leaves-header-left,
+.leaves-header-right {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 10px;
 }
 
-.year-selector-container label {
-    margin-bottom: 0;
-    font-weight: bold;
-    font-size: 1.1em;
+.leaves-header-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
 }
 
-.year-select {
-    padding: 10px 15px;
-    font-size: 1.2em;
-    font-weight: bold;
-    border: 2px solid var(--color-primary);
+.leaves-header-divider {
+    width: 1px;
+    height: 24px;
+    background-color: var(--color-gray-300);
+    flex-shrink: 0;
+}
+
+.leaves-header-controls .year-selector-container {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.leaves-header-controls .year-selector-container label {
+    margin-bottom: 0;
+    font-weight: 600;
+    font-size: 0.92rem;
+    color: var(--color-gray-700);
+}
+
+.leaves-header-controls .year-select {
+    height: 38px;
+    padding: 0 12px;
+    font-size: 0.95rem;
+    font-weight: 700;
+    line-height: normal;
+    border: 1.5px solid var(--color-primary);
     border-radius: var(--border-radius-sm);
     background-color: var(--color-white);
-    color: var(--color-primary);
+    color: var(--color-primary-700);
     cursor: pointer;
-    min-width: 150px;
-    transition: all 0.2s ease-in-out;
+    min-width: 100px;
+    box-sizing: border-box;
+    transition: border-color 0.2s ease-in-out, color 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
     box-shadow: var(--shadow-sm);
 }
 
-.year-select:hover {
-    border-color: var(--color-secondary);
-    color: var(--color-secondary);
+.leaves-header-controls .year-select:hover {
+    border-color: var(--color-primary-700);
+    color: var(--color-primary-800);
     box-shadow: var(--shadow-md);
 }
 
-.year-select:focus {
+.leaves-header-controls .year-select:focus {
     outline: none;
-    border-color: var(--color-secondary);
-    box-shadow: 0 0 0 3px rgba(var(--color-secondary-rgb), 0.2);
-}
-
-/* Adjustments for filter container since year select is gone */
-.leaves-filter-container {
-    justify-content: flex-start;
+    border-color: var(--color-primary-600);
+    box-shadow: 0 0 0 3px rgba(var(--color-primary-rgb), 0.18);
 }
 
 /* Holiday Styling */
@@ -1772,12 +1873,13 @@ table.summary-table tbody tr td.editable-carried-over:focus {
    ============================================ */
 
 .gantt-container {
-    background: white;
+    background: var(--color-white);
+    border: 1px solid var(--color-gray-200);
     border-radius: var(--border-radius);
     box-shadow: var(--shadow-sm);
     overflow: hidden;
     display: flex;
-    max-height: 70vh;
+    max-height: calc(100vh - 165px);
 }
 
 .gantt-container *,
@@ -2106,6 +2208,36 @@ table.summary-table tbody tr td.editable-carried-over:focus {
 .gantt-day-cell.holiday {
     background: #fee2e2;
     border-right-color: #fca5a5;
+}
+
+.gantt-holiday-column-label {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 1;
+    overflow: hidden;
+    padding: 6px 0;
+    box-sizing: border-box;
+}
+
+.gantt-holiday-column-label span {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: #991b1b;
+    background: rgba(254, 226, 226, 0.85);
+    padding: 4px 2px;
+    border-radius: 3px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    max-height: calc(100% - 8px);
 }
 
 .gantt-day-cell.weekend {

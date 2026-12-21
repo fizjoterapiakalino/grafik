@@ -332,50 +332,56 @@ export function getEasterDate(year: number): Date {
     return new Date(Date.UTC(year, month, day));
 }
 
+const FIXED_POLISH_HOLIDAYS: Record<string, string> = {
+    '0-1': 'Nowy Rok',
+    '0-6': 'Święto Trzech Króli',
+    '4-1': 'Święto Pracy',
+    '4-3': 'Święto Konstytucji 3 Maja',
+    '7-15': 'Wniebowzięcie NMP',
+    '10-1': 'Wszystkich Świętych',
+    '10-11': 'Święto Niepodległości',
+    '11-25': 'Boże Narodzenie (1. dzień)',
+    '11-26': 'Boże Narodzenie (2. dzień)',
+};
+
 /**
- * Sprawdza czy data jest świętem państwowym w Polsce
+ * Zwraca polską nazwę święta ustawowego dla podanej daty UTC lub null, jeśli to nie święto.
  */
-export function isHoliday(date: Date): boolean {
+export function getHolidayName(date: Date): string | null {
     const year = date.getUTCFullYear();
     const month = date.getUTCMonth(); // 0-11
     const day = date.getUTCDate();
 
-    // Stałe święta
-    const fixedHolidays = [
-        '0-1',   // Nowy Rok
-        '0-6',   // Trzech Króli
-        '4-1',   // Święto Pracy (Maj 1)
-        '4-3',   // Święto Konstytucji 3 Maja
-        '7-15',  // Wniebowzięcie NMP (Sierpień 15)
-        '10-1',  // Wszystkich Świętych (Listopad 1)
-        '10-11', // Święto Niepodległości (Listopad 11)
-        '11-25', // Boże Narodzenie (Grudzień 25)
-        '11-26', // Drugi dzień świąt (Grudzień 26)
+    const fixedName = FIXED_POLISH_HOLIDAYS[`${month}-${day}`];
+    if (fixedName) return fixedName;
+    if (year >= 2025 && month === 11 && day === 24) {
+        return 'Wigilia Bożego Narodzenia';
+    }
+
+    const easter = getEasterDate(year);
+    const movableHolidays: Array<{ offsetDays: number; name: string }> = [
+        { offsetDays: 0, name: 'Wielkanoc' },
+        { offsetDays: 1, name: 'Poniedziałek Wielkanocny' },
+        { offsetDays: 49, name: 'Zielone Świątki' },
+        { offsetDays: 60, name: 'Boże Ciało' },
     ];
 
-    if (fixedHolidays.includes(`${month}-${day}`)) return true;
-    if (year >= 2025 && month === 11 && day === 24) return true; // Wigilia wolna ustawowo od 2025 r.
+    for (const holiday of movableHolidays) {
+        const candidate = new Date(easter);
+        candidate.setUTCDate(easter.getUTCDate() + holiday.offsetDays);
+        if (candidate.getUTCMonth() === month && candidate.getUTCDate() === day) {
+            return holiday.name;
+        }
+    }
 
-    // Wielkanoc (Ruchome)
-    const easter = getEasterDate(year);
-    const easterMonday = new Date(easter);
-    easterMonday.setUTCDate(easter.getUTCDate() + 1);
+    return null;
+}
 
-    const bozeCialo = new Date(easter);
-    bozeCialo.setUTCDate(easter.getUTCDate() + 60);
-
-    const zieloneSwiatki = new Date(easter);
-    zieloneSwiatki.setUTCDate(easter.getUTCDate() + 49);
-
-    const checkDate = (d: Date): boolean =>
-        d.getUTCMonth() === month && d.getUTCDate() === day;
-
-    if (checkDate(easter)) return true;
-    if (checkDate(easterMonday)) return true;
-    if (checkDate(bozeCialo)) return true;
-    if (checkDate(zieloneSwiatki)) return true;
-
-    return false;
+/**
+ * Sprawdza czy data jest świętem państwowym w Polsce
+ */
+export function isHoliday(date: Date): boolean {
+    return getHolidayName(date) !== null;
 }
 
 /**
