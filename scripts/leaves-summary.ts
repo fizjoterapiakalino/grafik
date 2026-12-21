@@ -129,7 +129,16 @@ export const resolveEmployeeLeaveInfo = (
     const prevVacation = getEmployeeVacationDaysInYear(employee, allLeavesData, prevYear);
 
     if (prevVacation.hasVacationEntries || prevExplicitCarriedOver !== undefined) {
-        const prevCarriedOver = prevExplicitCarriedOver ?? 0;
+        let prevCarriedOver = 0;
+        if (prevExplicitCarriedOver !== undefined) {
+            prevCarriedOver = prevExplicitCarriedOver;
+        } else if (!hasAnyPerYearCarriedOver(employee)) {
+            const twoYearsAgoVacation = getEmployeeVacationDaysInYear(employee, allLeavesData, prevYear - 1);
+            if (!twoYearsAgoVacation.hasVacationEntries) {
+                prevCarriedOver = employee.carriedOverLeave || 0;
+            }
+        }
+
         const autoCarriedOver = Math.max(0, entitlement + prevCarriedOver - prevVacation.workdays);
         return {
             entitlement,

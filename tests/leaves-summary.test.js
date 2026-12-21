@@ -142,6 +142,33 @@ describe('resolveEmployeeLeaveInfo (automatic unused vacation carryover)', () =>
             autoSourceYear: null,
         });
     });
+
+    test('includes legacy carriedOverLeave from baseline previous year so carryover matches previous year Remaining 1:1', () => {
+        // Production scenario: employee has legacy carriedOverLeave: 8 (no carriedOverLeaveByYear[2026], no 2025 leaves)
+        // and used 19 vacation workdays in 2026 -> 2026 Remaining = 26 + 8 - 19 = 15 -> 2027 carriedOver must be 15
+        const employee = {
+            displayName: 'Justyna Książek',
+            leaveEntitlement: 26,
+            carriedOverLeave: 8,
+        };
+        const allLeaves = {
+            'Justyna Książek': [
+                // 2026-07-06..2026-07-30 = 19 workdays (Mon Jul 6 .. Thu Jul 30)
+                { id: 'j26', type: 'vacation', startDate: '2026-07-06', endDate: '2026-07-30' },
+            ],
+        };
+
+        const info2026 = resolveEmployeeLeaveInfo(employee, allLeaves, 2026);
+        expect(info2026.carriedOver).toBe(8);
+
+        const info2027 = resolveEmployeeLeaveInfo(employee, allLeaves, 2027);
+        expect(info2027).toEqual({
+            entitlement: 26,
+            carriedOver: 15,
+            isAutoCarriedOver: true,
+            autoSourceYear: 2026,
+        });
+    });
 });
 
 describe('LeavesSummary combined annual & care table', () => {
